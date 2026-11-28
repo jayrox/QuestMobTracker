@@ -25,6 +25,7 @@ The window follows the quest focused in the game's tracker. Use `/qmt focus` to 
 
 ## Commands
 
+- The minimap button shows or hides the window on click and opens settings on right-click. Drag it to move it; turn it off in settings.
 - `/qmt show` and `/qmt hide` show or hide the window.
 - `/qmt config` opens the settings window: size, background opacity, locking the window, and the chat messages. The gear button on the window does the same.
 - `/qmt focus <quest>` locks the window to a quest by name. `/qmt focus` on its own goes back to following the game's tracker.

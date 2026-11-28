@@ -2,6 +2,10 @@
 
 Versions follow [Semantic Versioning](https://semver.org): MAJOR.MINOR.PATCH.
 
+## 0.4.31
+
+- Minimap button using the addon icon: click to show or hide the window, right-click for settings, drag to move it. It can be turned off in the settings window.
+
 ## 0.4.30
 
 - Session totals (quests completed, XP, gold, reputation) now survive /reload and only reset on a new login.

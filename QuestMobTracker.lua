@@ -662,7 +662,7 @@ local function Text(parent, font, justify)
 end
 
 local Refresh  -- forward declaration
-local OpenConfig, RegisterOptions  -- settings window and its AddOns-options entry, defined further down
+local OpenConfig, RegisterOptions, UpdateMinimapButton -- settings window and its AddOns-options entry, defined further down
 
 local function BuildUI()
     ui = CreateFrame("Frame", "QMTFrame", UIParent, BackdropTemplateMixin and "BackdropTemplate" or nil)
@@ -1697,6 +1697,7 @@ frame:SetScript("OnEvent", function(_, event, ...)
         BuildPatterns()
         BuildUI()
         pcall(RegisterOptions)
+        pcall(UpdateMinimapButton)
     elseif not db then
         return
     elseif event == "PLAYER_ENTERING_WORLD" then
@@ -1841,7 +1842,7 @@ local config
 OpenConfig = function()
     if config then config:SetShown(not config:IsShown()); return end
     config = CreateFrame("Frame", "QMTConfig", UIParent, BackdropTemplateMixin and "BackdropTemplate" or nil)
-    config:SetSize(300, 262)
+    config:SetSize(300, 290)
     config:SetPoint("CENTER")
     config:SetFrameStrata("DIALOG")
     config:SetMovable(true); config:EnableMouse(true); config:SetClampedToScreen(true)
@@ -1899,6 +1900,8 @@ OpenConfig = function()
     end
     Check("Lock", "Lock window position", -140, function() return db.locked end, function(v) db.locked = v end)
     Check("Chat", "Show chat messages", -168, function() return not db.quiet end, function(v) db.quiet = not v end)
+    Check("Minimap", "Show minimap button", -196, function() return not db.hideMinimap end,
+        function(v) db.hideMinimap = not v; if UpdateMinimapButton then UpdateMinimapButton() end end)
 
     local reset = CreateFrame("Button", nil, config, "UIPanelButtonTemplate")
     reset:SetSize(150, 24); reset:SetPoint("BOTTOMLEFT", 18, 16)
@@ -1926,6 +1929,65 @@ RegisterOptions = function()
     elseif InterfaceOptions_AddCategory then
         InterfaceOptions_AddCategory(panel)
     end
+end
+
+---------------------------------------------------------------------------
+-- Minimap button: click toggles the window, right-click opens settings, drag to move it round the minimap
+---------------------------------------------------------------------------
+local minimapBtn
+local function PlaceMinimapButton()
+    local a = math.rad(db.minimapAngle or 215)
+    local r = (Minimap:GetWidth() / 2) + 5
+    minimapBtn:ClearAllPoints()
+    minimapBtn:SetPoint("CENTER", Minimap, "CENTER", math.cos(a) * r, math.sin(a) * r)
+end
+
+UpdateMinimapButton = function()
+    if not Minimap then return end
+    if not minimapBtn then
+        minimapBtn = CreateFrame("Button", "QMTMinimapButton", Minimap)
+        minimapBtn:SetSize(31, 31)
+        minimapBtn:SetFrameStrata("MEDIUM"); minimapBtn:SetFrameLevel(8)
+        minimapBtn:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+        minimapBtn:RegisterForDrag("LeftButton")
+        local icon = minimapBtn:CreateTexture(nil, "ARTWORK")
+        icon:SetTexture("Interface\\AddOns\\QuestMobTracker\\icon")
+        icon:SetSize(20, 20); icon:SetPoint("CENTER", 0, 1)
+        local ring = minimapBtn:CreateTexture(nil, "OVERLAY")
+        ring:SetTexture("Interface\\Minimap\\MiniMap-TrackingBorder")
+        ring:SetSize(53, 53); ring:SetPoint("TOPLEFT")
+        minimapBtn:SetHighlightTexture("Interface\\Minimap\\UI-Minimap-ZoomButton-Highlight")
+        minimapBtn:SetScript("OnClick", function(_, button)
+            if button == "RightButton" then
+                pcall(OpenConfig)
+            elseif ui:IsShown() then
+                db.hidden = true; ui:Hide()
+            else
+                db.hidden = false; ui:Show()
+            end
+        end)
+        minimapBtn:SetScript("OnDragStart", function(self)
+            self:SetScript("OnUpdate", function()
+                local mx, my = Minimap:GetCenter()
+                local px, py = GetCursorPosition()
+                local s = UIParent:GetEffectiveScale()
+                db.minimapAngle = math.deg(math.atan2(py / s - my, px / s - mx))
+                PlaceMinimapButton()
+            end)
+        end)
+        minimapBtn:SetScript("OnDragStop", function(self) self:SetScript("OnUpdate", nil) end)
+        minimapBtn:SetScript("OnEnter", function(self)
+            GameTooltip:SetOwner(self, "ANCHOR_LEFT")
+            GameTooltip:AddLine("Quest Mob Tracker", ACCENT[1], ACCENT[2], ACCENT[3])
+            GameTooltip:AddLine("Click: show or hide the window", 0.8, 0.8, 0.8)
+            GameTooltip:AddLine("Right-click: settings", 0.8, 0.8, 0.8)
+            GameTooltip:AddLine("Drag: move this button", 0.8, 0.8, 0.8)
+            GameTooltip:Show()
+        end)
+        minimapBtn:SetScript("OnLeave", function() GameTooltip:Hide() end)
+    end
+    PlaceMinimapButton()
+    minimapBtn:SetShown(not db.hideMinimap)
 end
 
 ---------------------------------------------------------------------------
