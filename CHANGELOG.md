@@ -2,6 +2,10 @@
 
 Versions follow [Semantic Versioning](https://semver.org): MAJOR.MINOR.PATCH.
 
+## 0.4.30
+
+- Session totals (quests completed, XP, gold, reputation) now survive /reload and only reset on a new login.
+
 ## 0.4.29
 
 - README updated for timed quests, escort quests, reputation and the sample linking, with new screenshots.

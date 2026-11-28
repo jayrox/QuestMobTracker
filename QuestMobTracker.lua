@@ -1699,6 +1699,19 @@ frame:SetScript("OnEvent", function(_, event, ...)
         pcall(RegisterOptions)
     elseif not db then
         return
+    elseif event == "PLAYER_ENTERING_WORLD" then
+        -- session totals survive /reload but start fresh on a new login
+        local initial, reloading = ...
+        if reloading and type(db.session) == "table" then
+            local s = db.session
+            login.xp, login.copper = tonumber(s.xp) or 0, tonumber(s.copper) or 0
+            login.turnedIn = tonumber(s.turnedIn) or 0
+            login.rep = type(s.rep) == "table" and s.rep or {}
+        elseif initial then
+            db.session = nil
+        end
+    elseif event == "PLAYER_LOGOUT" then
+        db.session = { xp = login.xp, copper = login.copper, turnedIn = login.turnedIn, rep = login.rep }
     elseif event == "QUEST_TURNED_IN" then
         local questId = ...
         pcall(function() CountTurnIn(TitleFor(questId), "QUEST_TURNED_IN event") end)
@@ -1761,6 +1774,8 @@ local function Registered(e, ok, err)
 end
 
 registering = "ADDON_LOADED"; Registered("ADDON_LOADED", pcall(frame.RegisterEvent, frame, "ADDON_LOADED"))
+registering = "PLAYER_ENTERING_WORLD"; Registered("PLAYER_ENTERING_WORLD", pcall(frame.RegisterEvent, frame, "PLAYER_ENTERING_WORLD"))
+registering = "PLAYER_LOGOUT"; Registered("PLAYER_LOGOUT", pcall(frame.RegisterEvent, frame, "PLAYER_LOGOUT"))
 registering = "PLAYER_LOGIN"; Registered("PLAYER_LOGIN", pcall(frame.RegisterEvent, frame, "PLAYER_LOGIN"))
 registering = "QUEST_LOG_UPDATE"; Registered("QUEST_LOG_UPDATE", pcall(frame.RegisterEvent, frame, "QUEST_LOG_UPDATE"))
 registering = "QUEST_ACCEPTED"; Registered("QUEST_ACCEPTED", pcall(frame.RegisterEvent, frame, "QUEST_ACCEPTED"))
