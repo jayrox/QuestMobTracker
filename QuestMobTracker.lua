@@ -811,12 +811,14 @@ local function BuildUI()
     end
 
     -- mob table (columns are offsets from the left of the row)
-    local colX = { kills = 130, drops = 172, xp = 214, gold = 262 }
-    local colW = { kills = 38, drops = 38, xp = 44, gold = 86 }
+    -- number columns packed to the right so the name column gets the room (right edge at 348)
+    local colX = { kills = 172, drops = 208, xp = 246, gold = 290 }
+    local colW = { kills = 32, drops = 34, xp = 40, gold = 58 }
     local function Cols(row, header)
         local font = header and "GameFontNormalSmall" or "GameFontHighlightSmall"
         row.name = Text(row, font)
-        row.name:SetPoint("LEFT", 0, 0); row.name:SetWidth(126)
+        row.name:SetPoint("LEFT", 0, 0); row.name:SetWidth(166)
+        row.name:SetWordWrap(true); row.name:SetMaxLines(2)   -- a long name wraps onto a second line; the row grows to fit (see Refresh)
         row.cols = {}
         for _, k in ipairs({ "kills", "drops", "xp", "gold" }) do
             local fs = Text(row, font, "RIGHT")
@@ -1196,12 +1198,18 @@ Refresh = function()
     else ui.cardSub:SetPoint("TOPLEFT", 14, -26 - objBlock) end
     local top = -158 - objBlock
     ui.headRow:ClearAllPoints(); ui.headRow:SetPoint("TOPLEFT", PAD, top)
+    local rowY = top - ROW_H   -- rows grow when a long name wraps onto a second line
     for i = 1, MAX_MOBS do
-        ui.rows[i]:ClearAllPoints(); ui.rows[i]:SetPoint("TOPLEFT", PAD, top - ROW_H * i)
+        local r = ui.rows[i]
+        local rh = ROW_H
+        if r:IsShown() then rh = math.max(ROW_H, math.ceil(r.name:GetStringHeight()) + 6) end
+        r:SetHeight(rh)
+        r:ClearAllPoints(); r:SetPoint("TOPLEFT", PAD, rowY)
+        if r:IsShown() then rowY = rowY - rh end
     end
 
     -- layout below the table
-    local y = top - ROW_H * (rowsShown + 1) - 4
+    local y = rowY - 4
     ui.more:ClearAllPoints(); ui.more:SetPoint("TOPLEFT", PAD, y)
     if ui.more:GetText() and ui.more:GetText() ~= "" then y = y - 16 end
     ui.foot:ClearAllPoints(); ui.foot:SetPoint("TOPLEFT", PAD, y - 6)
@@ -1915,6 +1923,9 @@ OpenConfig = function()
     local hint = Text(config, "GameFontNormalSmall")
     hint:SetPoint("BOTTOMLEFT", 18, 48); hint:SetTextColor(0.5, 0.52, 0.58)
     hint:SetText("Drag the window to move it.")
+    local ver = Text(config, "GameFontNormalSmall")
+    ver:SetPoint("BOTTOMRIGHT", -14, 6); ver:SetTextColor(0.5, 0.52, 0.58)
+    ver:SetText("Version " .. tostring(Version()))
 end
 
 RegisterOptions = function()

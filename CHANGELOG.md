@@ -2,6 +2,11 @@
 
 Versions follow [Semantic Versioning](https://semver.org): MAJOR.MINOR.PATCH.
 
+## 0.4.32
+
+- The settings window shows the addon version at the bottom.
+- Source list: the number columns are packed to the right so names get more room, and a name that is still too long wraps onto a second line with the row growing to fit.
+
 ## 0.4.31
 
 - Minimap button using the addon icon: click to show or hide the window, right-click for settings, drag to move it. It can be turned off in the settings window.
