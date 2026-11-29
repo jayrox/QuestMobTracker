@@ -268,10 +268,12 @@ local function ReadQuestLog()
     local out = {}
     if C_QuestLog and C_QuestLog.GetInfo and C_QuestLog.GetNumQuestLogEntries then
         local n = C_QuestLog.GetNumQuestLogEntries()
+        local zone
         for i = 1, n do
             local info = C_QuestLog.GetInfo(i)
+            if info and info.isHeader then zone = info.title end
             if info and not info.isHeader and info.questID then
-                local q = { title = info.title, questId = info.questID, objs = {} }
+                local q = { title = info.title, questId = info.questID, objs = {}, zone = zone }
                 q.complete = C_QuestLog.IsComplete and C_QuestLog.IsComplete(info.questID) or false
                 local objs = C_QuestLog.GetQuestObjectives and C_QuestLog.GetQuestObjectives(info.questID) or {}
                 for _, o in ipairs(objs) do q.objs[#q.objs + 1] = { type = o.type, text = o.text } end
@@ -283,10 +285,12 @@ local function ReadQuestLog()
         end
     elseif GetNumQuestLogEntries and GetQuestLogTitle then
         local oldSel = GetQuestLogSelection and GetQuestLogSelection()
+        local zone
         for i = 1, GetNumQuestLogEntries() do
             local title, _, _, isHeader, _, isComplete, _, questId = GetQuestLogTitle(i)
+            if title and isHeader then zone = title end
             if title and not isHeader then
-                local q = { title = title, questId = questId, complete = (isComplete == 1 or isComplete == true), objs = {} }
+                local q = { title = title, questId = questId, complete = (isComplete == 1 or isComplete == true), objs = {}, zone = zone }
                 for j = 1, (GetNumQuestLeaderBoards(i) or 0) do
                     local text, otype = GetQuestLogLeaderBoard(j, i)
                     q.objs[#q.objs + 1] = { type = otype, text = text }
@@ -350,6 +354,7 @@ local function QuestRewardMoney(questId) return CachedReward("money", questId, F
 
 local pendingXP = 0   -- reward XP of every completed quest in the log (not yet turned in)
 local pendingList = {}  -- reward XP of each completed quest, for the bar dividers
+local completedQuests = {}  -- {title=, zone=, xp=, copper=} of each completed quest, for the Shift tooltip
 local focusXP = 0   -- reward XP of the shown quest when it is not complete yet (purple bar segment)
 local completeCount = 0   -- quests in the log that are complete (not yet turned in)
 -- quest-related earnings since login (not saved): mob XP/gold of related mobs plus turn-in rewards
@@ -451,13 +456,15 @@ local function ScanQuests()
     local pend = 0
     local log = ReadQuestLog()
     wipe(pendingList)
+    wipe(completedQuests)
     completeCount = 0
     for _, q in ipairs(log) do
         titleById[q.questId or 0] = q.title
         if q.complete then
             completeCount = completeCount + 1
             local r = QuestRewardXP(q.questId) or 0
-            QuestRewardMoney(q.questId)   -- warm the cache while the quest is still in the log
+            local money = QuestRewardMoney(q.questId)   -- also warms the cache while the quest is still in the log
+            completedQuests[#completedQuests + 1] = { title = q.title, zone = q.zone, xp = r, copper = money or 0 }
             pend = pend + r
             if r > 0 then pendingList[#pendingList + 1] = r end
         end
@@ -919,13 +926,30 @@ local function BuildUI()
     ui.xpBar.focus:SetColorTexture(0.72, 0.58, 1, 0.9)
     ui.xpBar.focus:SetPoint("TOPLEFT", ui.xpBar.pend, "TOPRIGHT"); ui.xpBar.focus:SetPoint("BOTTOMLEFT", ui.xpBar.pend, "BOTTOMRIGHT")
     ui.xpBar.div = {}
-    ui.xpBar:SetScript("OnEnter", function(self)
+    local function ShowXPTooltip(self)
         local xp, mx = UnitXP("player"), UnitXPMax("player")
         if not mx or mx <= 0 then return end
         GameTooltip:SetOwner(self, "ANCHOR_TOP")
         GameTooltip:AddLine("Level " .. (UnitLevel("player") or "?") .. " progress", 1, 0.82, 0)
         GameTooltip:AddDoubleLine("Current", string.format("%d / %d (%.0f%%)", xp, mx, xp / mx * 100), 0.4, 0.7, 1, 1, 1, 1)
         GameTooltip:AddDoubleLine("Completed quests", string.format("+%d (%.0f%%)", pendingXP, pendingXP / mx * 100), 0.4, 0.9, 0.5, 1, 1, 1)
+        if #completedQuests > 0 then
+            if IsShiftKeyDown() then
+                -- the completed quests by zone, in quest log order, with what each one pays
+                local lastZone
+                for _, c in ipairs(completedQuests) do
+                    local zone = c.zone or "Other"
+                    if zone ~= lastZone then
+                        GameTooltip:AddLine(zone, 0.62, 0.64, 0.7)
+                        lastZone = zone
+                    end
+                    local reward = {}
+                    if c.xp > 0 then reward[#reward + 1] = "+" .. c.xp .. " XP" end
+                    if c.copper > 0 then reward[#reward + 1] = CoinText(c.copper) end
+                    GameTooltip:AddDoubleLine("  " .. c.title, #reward > 0 and table.concat(reward, "   ") or "-", 0.85, 0.85, 0.85, 0.4, 0.9, 0.5)
+                end
+            end
+        end
         GameTooltip:AddDoubleLine("After turn-ins", string.format("%d / %d", xp + pendingXP, mx), 0.7, 0.7, 0.7, 1, 1, 1)
         if focusXP > 0 then
             GameTooltip:AddDoubleLine("If shown quest is done", string.format("+%d -> %d / %d", focusXP, xp + pendingXP + focusXP, mx), 0.72, 0.58, 1, 1, 1, 1)
@@ -952,9 +976,17 @@ local function BuildUI()
                 GameTooltip:AddDoubleLine(name, (v >= 0 and "+" or "") .. v, 0.7, 0.7, 0.7, v >= 0 and 0.4 or 1, v >= 0 and 0.9 or 0.4, v >= 0 and 0.5 or 0.4)
             end
         end
+        if #completedQuests > 0 and not IsShiftKeyDown() then
+            GameTooltip:AddLine(" ")
+            GameTooltip:AddLine("Hold Shift to list the completed quests", 0.5, 0.52, 0.58)
+        end
         GameTooltip:Show()
-    end)
-    ui.xpBar:SetScript("OnLeave", function() GameTooltip:Hide() end)
+    end
+    ui.xpBar:SetScript("OnEnter", function(self) self.qmtHover = true; ShowXPTooltip(self) end)
+    ui.xpBar:SetScript("OnLeave", function(self) self.qmtHover = false; GameTooltip:Hide() end)
+    -- pressing or releasing Shift while hovering switches between the short and the expanded tooltip
+    ui.xpBar:RegisterEvent("MODIFIER_STATE_CHANGED")
+    ui.xpBar:SetScript("OnEvent", function(self) if self.qmtHover then ShowXPTooltip(self) end end)
 
     if db.pos then
         ui:ClearAllPoints()

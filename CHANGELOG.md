@@ -2,6 +2,10 @@
 
 Versions follow [Semantic Versioning](https://semver.org): MAJOR.MINOR.PATCH.
 
+## 0.4.34
+
+- Hold Shift while hovering the XP bar to list the completed quests by zone with their XP and gold rewards.
+
 ## 0.4.33
 
 - A completed quest now shows where to hand it in (from Questie) under the latest drop or kill, not only for quests with nothing to count.
