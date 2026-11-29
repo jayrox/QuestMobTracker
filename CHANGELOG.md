@@ -2,6 +2,10 @@
 
 Versions follow [Semantic Versioning](https://semver.org): MAJOR.MINOR.PATCH.
 
+
+## 0.4.38
+
+- Hover the idle / in-log line under the timer to see when the quest was accepted, with how long ago that was. Quests already saved before this version have no recorded time.
 ## 0.4.37
 
 - The active timer now runs only for the quest on show; quests out of focus are paused until they are focused again.

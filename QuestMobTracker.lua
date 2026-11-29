@@ -69,6 +69,7 @@ local function NewSession(title)
         active = true,
         elapsed = 0,        -- ACTIVE seconds (first kill onwards, only while working)
         idle = 0,           -- seconds spent waiting / between kills
+        acceptedAt = time(), -- when the quest was first seen in the log
         completeAt = nil,
         objectives = {},   -- { type=, name= }
         members = {},      -- mob names matched to this quest
@@ -709,6 +710,26 @@ local function BuildUI()
     ui.idle = Text(ui, "GameFontNormalSmall", "RIGHT")
     ui.idle:SetPoint("TOPRIGHT", ui, "TOPRIGHT", -56, -26)
     ui.idle:SetTextColor(0.5, 0.52, 0.58)
+    ui.idleHit = CreateFrame("Frame", nil, ui)
+    ui.idleHit:SetSize(110, 14)
+    ui.idleHit:SetPoint("TOPRIGHT", ui, "TOPRIGHT", -56, -25)
+    ui.idleHit:EnableMouse(true)
+    ui.idleHit:SetScript("OnEnter", function(self)
+        local s = picked
+        if not s then return end
+        GameTooltip:SetOwner(self, "ANCHOR_BOTTOM")
+        GameTooltip:AddLine("Quest accepted")
+        if s.acceptedAt then
+            GameTooltip:AddLine(date("%A, %d %B %Y  %H:%M", s.acceptedAt), 1, 1, 1)
+            local ago = math.max(0, time() - s.acceptedAt)
+            local d, h, m = math.floor(ago / 86400), math.floor(ago % 86400 / 3600), math.floor(ago % 3600 / 60)
+            GameTooltip:AddLine((d > 0 and (d .. "d ") or "") .. (ago >= 3600 and (h .. "h ") or "") .. m .. "m ago", 0.6, 0.6, 0.6)
+        else
+            GameTooltip:AddLine("Not recorded (accepted before this was tracked)", 0.6, 0.6, 0.6, true)
+        end
+        GameTooltip:Show()
+    end)
+    ui.idleHit:SetScript("OnLeave", function() GameTooltip:Hide() end)
     ui.close = CreateFrame("Button", nil, ui, "UIPanelCloseButton")
     ui.close:SetPoint("TOPRIGHT", 2, 0)
     ui.close:HookScript("OnClick", function() db.hidden = true end)
