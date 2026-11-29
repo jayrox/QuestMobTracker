@@ -1445,38 +1445,106 @@ local function CheckAllPlates()
     for token in pairs(plates) do CheckPlate(token) end
 end
 
+local function MoneyIn(text)
+    local g = tonumber(text:match(moneyPatterns.gold)) or 0
+    local sv = tonumber(text:match(moneyPatterns.silver)) or 0
+    local c = tonumber(text:match(moneyPatterns.copper)) or 0
+    return g * 10000 + sv * 100 + c
+end
+
+-- Name of a creature from its GUID: what we saw on a target / nameplate / mouseover, else Questie's NPC name
+-- (the NPC id is inside the GUID). Lets us name corpses we never targeted, e.g. ones killed by area damage.
+local function NameForGuid(guid)
+    if not guid then return nil end
+    if guidNames[guid] then return guidNames[guid] end
+    local npcId = tonumber(guid:match("^Creature%-%d+%-%d+%-%d+%-%d+%-(%d+)"))
+    if npcId and QuestieLoader and QuestieLoader.ImportModule then
+        local ok, name = pcall(function()
+            local DB = QuestieLoader:ImportModule("QuestieDB")
+            return DB and DB.QueryNPCSingle and DB.QueryNPCSingle(npcId, "name")
+        end)
+        if ok and type(name) == "string" and name ~= "" then guidNames[guid] = name; return name end
+    end
+    return nil
+end
+
+-- What each slot of the loot window holds and which corpse it came from, so a chat line can be matched to its
+-- own corpse even when several corpses are looted at once or the line arrives after the window closed
+-- (group loot rolls). Entries are used once and expire after a minute.
+local lootPending = {}   -- list of { item=name | copper=amount, guid=, at= }
+
+local function TakePending(item, copper)
+    local now = GetTime()
+    for i = #lootPending, 1, -1 do
+        if now - lootPending[i].at > 60 then table.remove(lootPending, i) end
+    end
+    for i, e in ipairs(lootPending) do
+        if (item and e.item == item) or (copper and e.copper == copper) then
+            table.remove(lootPending, i)
+            return e
+        end
+    end
+end
+
+-- Count (once) a creature corpse we are looting, when no death check saw it die. Only when the name is certain.
+local function ClaimCorpse(guid, name)
+    local claim = name and xpUnclaimed[name]
+    if claim and claim.count > 0 and GetTime() - claim.at <= 120 and not counted[guid] then
+        claim.count = claim.count - 1
+        counted[guid] = GetTime()   -- this corpse was already counted from its XP message
+    elseif guid:find("^Creature") and not counted[guid] then
+        local kname = name or (UGuid("target") == guid and UName("target")) or nil
+        if kname then pcall(CountKill, guid, kname, "loot") else Dbg("loot: corpse name unknown") end
+    elseif counted[guid] then Dbg("loot: already counted")
+    else Dbg("loot: not a creature guid") end
+end
+
 local function OnLootOpened()
     local guid
+    local seen, order = {}, {}   -- every distinct source in the window (area looting opens several corpses at once)
     if GetLootSourceInfo then
         for slot = 1, GetNumLootItems() do
-            guid = GetLootSourceInfo(slot)
-            if not NotSecret(guid) then guid = nil end
-            if guid then break end
+            local g = GetLootSourceInfo(slot)
+            if not NotSecret(g) then g = nil end
+            if g then
+                guid = guid or g
+                if not seen[g] then seen[g] = true; order[#order + 1] = g end
+                -- remember this slot's contents against its own corpse
+                local ok = pcall(function()
+                    local now = GetTime()
+                    local link = GetLootSlotLink and GetLootSlotLink(slot)
+                    local item = link and NotSecret(link) and link:match("%[(.-)%]")
+                    if item then
+                        lootPending[#lootPending + 1] = { item = item, guid = g, at = now }
+                    elseif GetLootSlotInfo then
+                        local _, text = GetLootSlotInfo(slot)
+                        local copper = text and NotSecret(text) and MoneyIn((text:gsub("\n", " "))) or 0
+                        if copper > 0 then lootPending[#lootPending + 1] = { copper = copper, guid = g, at = now } end
+                    end
+                end)
+                if not ok then Dbg("loot slot read failed") end
+            end
         end
     end
     lastLoot.token = lastLoot.token + 1
     Dbg("loot opened"); Dbg("last loot guid", tostring(guid))
     lastLoot.guid = guid
     lastLoot.isObject = false
-    local name = guid and guidNames[guid]
+    local name = NameForGuid(guid)
     if not name then
         local obj = WorldObjectName()
         if obj then name = obj; lastLoot.isObject = true end
     end
-    name = name or UName("target")
-        or (lastXPName and lastXPAt and GetTime() - lastXPAt < 30 and lastXPName) or nil
+    -- the target only names the corpse when it is the corpse being looted (or when we have no GUID to compare)
+    if not name and (not guid or UGuid("target") == guid) then name = UName("target") end
+    name = name or (not guid and lastXPName and lastXPAt and GetTime() - lastXPAt < 30 and lastXPName) or nil
     lastLoot.name = name
     -- Fallback kill: looting a creature corpse we never counted (no combat log here, and no XP message
-    -- for grey mobs). Only when the name is certain: from the GUID itself or the target holding it.
-    local claim = guid and name and xpUnclaimed[name]
-    if claim and claim.count > 0 and GetTime() - claim.at <= 120 and not counted[guid] then
-        claim.count = claim.count - 1
-        counted[guid] = GetTime()   -- this corpse was already counted from its XP message
-    elseif guid and guid:find("^Creature") and not counted[guid] then
-        local kname = guidNames[guid] or (UGuid("target") == guid and UName("target")) or nil
-        if kname then pcall(CountKill, guid, kname, "loot") else Dbg("loot: corpse name unknown") end
-    elseif guid and counted[guid] then Dbg("loot: already counted")
-    elseif guid then Dbg("loot: not a creature guid") end
+    -- for grey mobs).
+    for _, g in ipairs(order) do
+        if g == guid then ClaimCorpse(g, name and not lastLoot.isObject and name or NameForGuid(g))
+        else ClaimCorpse(g, NameForGuid(g)) end
+    end
     if name then lastLootSrc = { name = name, at = GetTime() } end
     if name and not lastLoot.isObject then lastSource = { name = name, at = GetTime() } end
 end
@@ -1502,6 +1570,13 @@ local function OnChatLoot(msg)
                     tostring(lastXPName), tostring((UName("target")))))
             end
             local src, isObj = lastLoot.name, lastLoot.isObject
+            local lootGuid = lastLoot.guid
+            -- the loot window told us which corpse held this item: trust that over "the last mob" guesses
+            local entry = TakePending(itemName)
+            if entry then
+                local pname = NameForGuid(entry.guid)
+                if pname then src, isObj, lootGuid = pname, false, entry.guid end
+            end
             if not src then
                 local obj = WorldObjectName()
                 if obj then
@@ -1517,7 +1592,7 @@ local function OnChatLoot(msg)
                 local matched = false
                 -- A precursor of an objective item ("Untested X Sample" for "Acceptable X Sample"): the mob that dropped
                 -- it belongs to the quest, even though the objective item itself is made by using it.
-                if family and not lastLoot.isObject then
+                if family and not isObj then
                     for _, o in ipairs(s.objectives) do
                         if o.type == "item" and o.name ~= itemName and ItemFamily(o.name) == family then
                             s.members[src] = true
@@ -1529,9 +1604,9 @@ local function OnChatLoot(msg)
                             s.latest = { item = itemName, count = count, mob = src, at = time() }
                             local m = Mob(s, src)
                             m.items = m.items + count
-                            if lastLoot.guid then
-                                if not s.dropGUIDs[lastLoot.guid] then
-                                    s.dropGUIDs[lastLoot.guid] = true
+                            if lootGuid then
+                                if not s.dropGUIDs[lootGuid] then
+                                    s.dropGUIDs[lootGuid] = true
                                     m.drops = m.drops + 1
                                 end
                             else
@@ -1548,7 +1623,7 @@ local function OnChatLoot(msg)
                         local src, isObj = src, isObj
                         -- made by using a precursor (no corpse was looted): credit the mob that dropped the precursor
                         local converted = false
-                        if family and not lastLoot.guid and s.feeder and s.feeder[family] then
+                        if family and not lootGuid and s.feeder and s.feeder[family] then
                             src, isObj, converted = s.feeder[family], false, true
                         end
                         -- Questie says this item only comes from world objects: use that
@@ -1567,9 +1642,9 @@ local function OnChatLoot(msg)
                         local m = Mob(s, src)
                         if not converted then   -- a converted item was already counted when its precursor dropped
                             m.items = m.items + count
-                            if lastLoot.guid then
-                                if not s.dropGUIDs[lastLoot.guid] then
-                                    s.dropGUIDs[lastLoot.guid] = true
+                            if lootGuid then
+                                if not s.dropGUIDs[lootGuid] then
+                                    s.dropGUIDs[lootGuid] = true
                                     m.drops = m.drops + 1
                                 end
                             else
@@ -1622,13 +1697,6 @@ local function OnChatXP(msg)
         s.totalXP = s.totalXP + amount
     end
     if related then login.xp = login.xp + amount end
-end
-
-local function MoneyIn(text)
-    local g = tonumber(text:match(moneyPatterns.gold)) or 0
-    local sv = tonumber(text:match(moneyPatterns.silver)) or 0
-    local c = tonumber(text:match(moneyPatterns.copper)) or 0
-    return g * 10000 + sv * 100 + c
 end
 
 -- Quest turn-in messages. Returns true when the line was one of them. Quests that only finish at the
@@ -1694,6 +1762,9 @@ local function OnChatMoney(msg)
     -- The money line can arrive a second or more after the loot window closed (and lastLoot is
     -- cleared), so fall back to the last corpse we opened.
     local src = lastLoot.name
+    local entry = TakePending(nil, total)   -- the loot window listed this exact amount against a corpse
+    local pname = entry and NameForGuid(entry.guid)
+    if pname then src = pname end
     if not src and lastLootSrc and GetTime() - lastLootSrc.at < 10 then src = lastLootSrc.name end
     if db.traceLoot then
         print_(string.format("money trace: %d copper, source=%s (lastLoot=%s)", total, tostring(src), tostring(lastLoot.name)))
@@ -1877,10 +1948,15 @@ frame:SetScript("OnUpdate", function(_, dt)
         local tg = UnitExists("target") and UGuid("target")
         if tg and not counted[tg] then pcall(OnTargetHealth, true) end
         pcall(CheckAllPlates)
+        local st = SuperTrackedId()
+        local lockedTo = db.focus and db.focus ~= "" and db.focus:lower() or nil
         for _, s in ipairs(ActiveSessions()) do
             s.idle = s.idle or 0
+            -- the quest you focused (game tracker, or /qmt focus) and that is on show is the one you are working on, even before any kill or drop
+            local focused = s == picked and ((st and st ~= 0 and s.questId == st) or (lockedTo and s.title:lower():find(lockedTo, 1, true)))
+            if focused and not s.started and not s.completeAt then s.started = true end
             if not s.completeAt then   -- timers freeze once the objectives are done
-                local working = s.started and (inCombat or (s.lastActive and now - s.lastActive < IDLE_AFTER))
+                local working = s.started and (focused or inCombat or (s.lastActive and now - s.lastActive < IDLE_AFTER))
                 if working then s.elapsed = s.elapsed + acc else s.idle = s.idle + acc end
             end
         end

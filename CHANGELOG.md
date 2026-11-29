@@ -2,6 +2,11 @@
 
 Versions follow [Semantic Versioning](https://semver.org): MAJOR.MINOR.PATCH.
 
+## 0.4.36
+
+- Loot is matched to the corpse it came from: area looting with several corpses, loot lines that arrive after the window closes (group rolls), and coin lines. A corpse is no longer named after an unrelated target; mobs you never targeted are named from Questie by their creature id.
+- The active timer starts as soon as a quest is focused (game tracker or /qmt focus) and on show, so quests with no kills or drops, like object quests, no longer show 0:00.
+
 ## 0.4.35
 
 - Added an MIT licence.
