@@ -2,6 +2,11 @@
 
 Versions follow [Semantic Versioning](https://semver.org): MAJOR.MINOR.PATCH.
 
+## 0.4.35
+
+- Added an MIT licence.
+- README updated for the minimap button, the hand-in line, the Shift tooltip and session totals surviving a reload.
+
 ## 0.4.34
 
 - Hold Shift while hovering the XP bar to list the completed quests by zone with their XP and gold rewards.
