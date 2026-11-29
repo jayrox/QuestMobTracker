@@ -2,6 +2,10 @@
 
 Versions follow [Semantic Versioning](https://semver.org): MAJOR.MINOR.PATCH.
 
+## 0.4.33
+
+- A completed quest now shows where to hand it in (from Questie) under the latest drop or kill, not only for quests with nothing to count.
+
 ## 0.4.32
 
 - The settings window shows the addon version at the bottom.

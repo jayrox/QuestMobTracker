@@ -494,7 +494,7 @@ local function ScanQuests()
             s.objectives = objs
             s.questId = q.questId
             s.otherText = #other > 0 and table.concat(other, "\n") or nil
-            s.destination = (#objs == 0 and s.otherText) and QuestDestination(q.questId) or nil
+            s.destination = QuestDestination(q.questId)   -- shown for quests with only text objectives, and once any quest is complete
             UpdateQuestTimer(q.questId, title)
             s.rewardXP = QuestRewardXP(q.questId) or s.rewardXP
             s.rewardMoney = QuestRewardMoney(q.questId) or s.rewardMoney
@@ -799,6 +799,8 @@ local function BuildUI()
     ui.cardTitle = Text(ui.card, "GameFontHighlight"); ui.cardTitle:SetPoint("TOPLEFT", 14, -9)
     ui.cardSub = Text(ui.card, "GameFontNormalSmall"); ui.cardSub:SetPoint("TOPLEFT", 14, -26)
     ui.cardSub:SetTextColor(0.62, 0.64, 0.7)
+    ui.cardDest = Text(ui.card, "GameFontNormalSmall")   -- "Hand in: ..." under cardSub once a quest is complete
+    ui.cardDest:SetTextColor(0.62, 0.64, 0.7); ui.cardDest:SetWordWrap(true); ui.cardDest:Hide()
     ui.cardTimer = Text(ui.card, "GameFontNormalSmall"); ui.cardTimer:SetPoint("TOPLEFT", 14, -9)
     ui.cardTimer:Hide()
 
@@ -1184,19 +1186,31 @@ Refresh = function()
     end
     local objBlock = (nObj > 0 and (nObj * OBJ_H + 6) or 0) + timerH
     local textW = W - PAD * 2 - 24
+    -- a finished quest also shows where to hand it in, under the usual line
+    local showDest = s and s.complete and s.destination and not objectiveText
+    local destH = 0
     ui.cardTitle:SetWidth(objectiveText and textW or 0)
     ui.cardSub:SetWidth(objectiveText and textW or 0)
+    if showDest then
+        ui.cardDest:SetWidth(textW)
+        ui.cardDest:SetText("|cff66ff66Hand in:|r " .. s.destination)
+        ui.cardDest:Show()
+        destH = math.ceil(ui.cardDest:GetStringHeight()) + 6   -- 6px gap above it
+    else
+        ui.cardDest:Hide()
+    end
     if objectiveText then
         ui.cardTitle:SetWordWrap(true); ui.cardSub:SetWordWrap(true)
         local subH = s.destination and (math.ceil(ui.cardSub:GetStringHeight()) + 6) or 0
         objBlock = math.max(-14, math.ceil(ui.cardTitle:GetStringHeight()) + subH + 24 - 46) + timerH
     end
-    ui.card:SetHeight(46 + objBlock)
+    ui.card:SetHeight(46 + objBlock + destH)
     ui.cardTitle:ClearAllPoints(); ui.cardTitle:SetPoint("TOPLEFT", 14, objectiveText and (-9 - timerH) or (-9 - objBlock))
     ui.cardSub:ClearAllPoints()
     if objectiveText then ui.cardSub:SetPoint("TOPLEFT", ui.cardTitle, "BOTTOMLEFT", 0, -6)
     else ui.cardSub:SetPoint("TOPLEFT", 14, -26 - objBlock) end
-    local top = -158 - objBlock
+    ui.cardDest:ClearAllPoints(); ui.cardDest:SetPoint("TOPLEFT", ui.cardSub, "BOTTOMLEFT", 0, -6)
+    local top = -158 - objBlock - destH
     ui.headRow:ClearAllPoints(); ui.headRow:SetPoint("TOPLEFT", PAD, top)
     local rowY = top - ROW_H   -- rows grow when a long name wraps onto a second line
     for i = 1, MAX_MOBS do
