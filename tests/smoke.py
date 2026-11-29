@@ -1,0 +1,147 @@
+"""Smoke tests for Quest Mob Tracker. Not part of the release package (see .pkgmeta).
+
+Runs the addon's Lua against stubbed WoW APIs and checks kill, drop and loot attribution,
+turn-in counting and the settings window. Needs Python with the `lupa` package:
+
+    pip install lupa
+    py tests/smoke.py
+"""
+import os
+import lupa
+
+os.chdir(os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))   # the addon file is read from the repo root
+l=lupa.LuaRuntime()
+l.execute(r'''
+local t0=0
+local failures, lines = {}, {}
+local realprint = print
+function print(...) local t = {} for i = 1, select('#', ...) do t[#t+1] = tostring((select(i, ...))) end lines[#lines+1] = table.concat(t, " "); end
+function check(name, ok) if ok then realprint("ok    " .. name) else realprint("FAIL  " .. name); failures[#failures+1] = name end end
+function sawLine(text) for _, ln in ipairs(lines) do if ln:find(text, 1, true) then return true end end return false end
+local function stub()
+  return setmetatable({},{__index=function(t,k)
+      if k=="GetText" then return function() return "" end end
+      if k=="IsShown" then return function() return true end end
+      if k=="GetOwner" then return function() return nil end end
+      if k=="GetStringHeight" or k=="GetStringWidth" then return function() return 12 end end
+      return function(self,...) return self end end})
+end
+local frames={}
+function CreateFrame()
+  local f=stub()
+  f.SetScript=function(self,ev,fn) local t=rawget(self,'_s'); if not t then t={}; rawset(self,'_s',t) end; t[ev]=fn end
+  f.CreateTexture=function() return stub() end
+  f.CreateFontString=function() return stub() end
+  f.GetPoint=function() return "CENTER",nil,"CENTER",0,0 end
+  table.insert(frames,f); return f
+end
+UIParent=stub(); GameTooltip=stub(); GameTooltip.IsShown=function() return false end
+BackdropTemplateMixin=true
+function GetTime() return t0 end
+function time() return 1000+t0 end
+local target={exists=false}
+function UnitExists() return target.exists end
+function UnitName() return target.name end
+function UnitGUID() return target.guid end
+function UnitIsPlayer() return false end
+function UnitIsDead() return target.dead end
+function UnitAffectingCombat() return false end
+function UnitXP() return 100 end
+function UnitXPMax() return 1000 end
+function UnitLevel() return 10 end
+C_Timer={After=function() end}
+function wipe(t) for k in pairs(t) do t[k]=nil end return t end
+function GetCoinTextureString(c) return c.."c" end
+function GetItemInfo() return "x",nil,nil,nil,nil,nil,nil,nil,nil,nil,50 end
+C_QuestLog={
+ GetNumQuestLogEntries=function() return 1 end,
+ GetInfo=function(i) return {title="Feathers",questID=1,isHeader=false} end,
+ IsComplete=function() return false end,
+ GetQuestObjectives=function() return {{type="item",text="0/4 Buzzard Feather"}} end}
+QuestieLoader={ImportModule=function(self,m)
+  if m~="QuestieDB" then return nil end
+  return {QueryQuestSingle=function() return {[3]={{100}}} end,
+          QueryItemSingle=function(id,k) if k=="npcDrops" then return {1} end end,
+          QueryNPCSingle=function(id,k) if id==111 then return "Mob Alpha" elseif id==222 then return "Mob Beta" end return "Some Other Buzzard" end,
+          QueryObjectSingle=function() return nil end}
+end}
+LOOT_ITEM_SELF="You receive loot: %s."
+COMBATLOG_XPGAIN_FIRSTPERSON="%s dies, you gain %d experience."
+SlashCmdList={}
+local pc=pcall
+function pcall(f,...) local a={...}; local r=table.pack(xpcall(function() return f(table.unpack(a)) end, debug.traceback)); if not r[1] then print("PCALL ERR",r[2]) end return table.unpack(r,1,r.n) end
+
+local qcbs={}
+Questie={API={Enums={QuestUpdateTriggerReason={QUEST_ACCEPTED=1,QUEST_UPDATED=2,QUEST_TURNED_IN=3,QUEST_ABANDONED=4}},
+  RegisterForQuestUpdates=function(cb) table.insert(qcbs,cb) end}}
+function GetNumQuestLogRewards() return 0 end
+assert(load(io.open("QuestMobTracker.lua"):read("*a"),"@Q"))("QuestMobTracker",{})
+local f=frames[1]; local ev=f._s.OnEvent
+QuestMobTrackerDB=nil
+ev(f,"ADDON_LOADED","QuestMobTracker"); ev(f,"QUEST_LOG_UPDATE")
+local s=QuestMobTrackerDB.quests.Feathers
+print("known:", s.known and next(s.known))
+-- kill of a mob Questie doesn't list, via target death
+target={exists=true,name="Plains Buzzard",guid="C-1",dead=true}
+ev(f,"UNIT_HEALTH","target")
+ev(f,"CHAT_MSG_COMBAT_XP_GAIN","Plains Buzzard dies, you gain 40 experience.")
+local m=s.mobs["Plains Buzzard"]; print("before drop:", m and m.kills, m and m.xp)
+ev(f,"CHAT_MSG_LOOT","You receive loot: |cffffffff|Hitem:1::::::::|h[Buzzard Feather]|h|r.")
+m=s.mobs["Plains Buzzard"]; check("kill, xp and drop credited", m and m.kills==1 and m.xp==40 and m.items==1)
+-- another kill of that mob now counts straight away
+target={exists=true,name="Plains Buzzard",guid="C-2",dead=true}
+ev(f,"UNIT_HEALTH","target"); ev(f,"CHAT_MSG_COMBAT_XP_GAIN","Plains Buzzard dies, you gain 40 experience.")
+m=s.mobs["Plains Buzzard"]; check("a second kill counts straight away", m.kills==2 and m.xp==80)
+
+
+print("== area loot: two corpses in one window, never targeted")
+local slots={{g="Creature-0-1-1-1-111-0000A",link="|cffffffff|Hitem:1::::::::|h[Buzzard Feather]|h|r"},
+              {g="Creature-0-1-1-1-222-0000B",link="|cffffffff|Hitem:2::::::::|h[Junk Rag]|h|r"},
+              {g="Creature-0-1-1-1-222-0000B",link=nil,coin="3 Silver"}}
+function GetNumLootItems() return #slots end
+function GetLootSourceInfo(i) return slots[i].g, 1 end
+function GetLootSlotLink(i) return slots[i].link end
+function GetLootSlotInfo(i) return nil, slots[i].coin or "x", 1 end
+target={exists=true,name="Unrelated Target",guid="C-OTHER",dead=false}
+ev(f,"LOOT_OPENED")
+ev(f,"CHAT_MSG_LOOT","You receive loot: |cffffffff|Hitem:2::::::::|h[Junk Rag]|h|r.")
+ev(f,"CHAT_MSG_LOOT","You receive loot: |cffffffff|Hitem:1::::::::|h[Buzzard Feather]|h|r.")
+local a=s.mobs["Mob Alpha"]; local b=s.mobs["Mob Beta"]
+check("area loot: objective item goes to its own corpse", a and a.items==1 and a.loot and a.loot["Buzzard Feather"])
+check("area loot: the other corpse gets no feather", not (b and b.loot and b.loot["Buzzard Feather"]))
+check("an unrelated target is not credited", not s.mobs["Unrelated Target"])
+ev(f,"LOOT_CLOSED"); QuestMobTrackerDB.traceLoot=true
+ev(f,"CHAT_MSG_MONEY","You loot 3 Silver.")
+check("coin goes to the corpse that held it", sawLine("source=Mob Beta") and (a.copper or 0) == 0)
+QuestMobTrackerDB.traceLoot=true
+local qlog={}
+for n,id in ipairs{"Feathers","Abandoned","XPFirst","LeftFirst","Msg","Distract","QuestieOnly"} do qlog[n]={title=id,id=n} end
+C_QuestLog.GetNumQuestLogEntries=function() return #qlog end
+C_QuestLog.GetInfo=function(i) local q=qlog[i]; return {title=q.title,questID=q.id,isHeader=false} end
+C_QuestLog.IsComplete=function() return false end
+local function leave(title) for i,q in ipairs(qlog) do if q.title==title then table.remove(qlog,i) break end end; ev(f,"QUEST_LOG_UPDATE") end
+local function count() SlashCmdList["QMT"]("kills") end
+ev(f,"QUEST_LOG_UPDATE"); t0=t0+20
+print("--1 abandon, no payout"); leave("Abandoned"); t0=t0+10
+print("--2 XP line first, then leaves log"); ev(f,"CHAT_MSG_SYSTEM","Experience gained: 300."); leave("XPFirst"); t0=t0+10
+print("--3 leaves log first, then XP line"); leave("LeftFirst"); ev(f,"CHAT_MSG_SYSTEM","Experience gained: 250."); t0=t0+10
+print("--4 completed msg + XP line, then an abandon right after (must not count)")
+ev(f,"CHAT_MSG_SYSTEM","Msg completed."); ev(f,"CHAT_MSG_SYSTEM","Experience gained: 100."); leave("Msg"); leave("Distract"); t0=t0+10
+print("--5 Questie API signal for a quest the game never messaged")
+for _,cb in ipairs(qcbs) do cb(7,nil,3) end
+print("--6 Questie says abandoned: ignored")
+for _,cb in ipairs(qcbs) do cb(8,nil,4) end
+count()
+
+UISpecialFrames={}
+SlashCmdList.QMT("config"); SlashCmdList.QMT("config"); SlashCmdList.QMT("config")
+print("config ok", #UISpecialFrames)
+local sl
+for _,fr in ipairs(frames) do if rawget(fr,'_s') and rawget(fr,'_s').OnValueChanged then sl=fr; break end end
+sl._s.OnValueChanged(sl, 1.23)
+print("slider ok")
+check("settings window opens and toggles", #UISpecialFrames == 1)
+check("turn-ins counted (4 completed)", sawLine("Kills counted by:") and sawLine("turn-ins=4"))
+if #failures > 0 then error(#failures .. " check(s) failed") end
+realprint("all checks passed")
+''')

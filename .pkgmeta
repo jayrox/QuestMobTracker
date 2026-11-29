@@ -8,5 +8,6 @@ ignore:
   - media
   - release
   - tools
+  - tests
   - .github
   - .gitignore
