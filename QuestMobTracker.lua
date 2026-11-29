@@ -1956,7 +1956,8 @@ frame:SetScript("OnUpdate", function(_, dt)
             local focused = s == picked and ((st and st ~= 0 and s.questId == st) or (lockedTo and s.title:lower():find(lockedTo, 1, true)))
             if focused and not s.started and not s.completeAt then s.started = true end
             if not s.completeAt then   -- timers freeze once the objectives are done
-                local working = s.started and (focused or inCombat or (s.lastActive and now - s.lastActive < IDLE_AFTER))
+                -- only the quest on show runs; any other quest is paused until it is focused again
+                local working = s.started and s == picked and (focused or inCombat or (s.lastActive and now - s.lastActive < IDLE_AFTER))
                 if working then s.elapsed = s.elapsed + acc else s.idle = s.idle + acc end
             end
         end
