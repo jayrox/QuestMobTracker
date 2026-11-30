@@ -452,6 +452,15 @@ local function TimeLeft(title)
     return math.max(0, t.left - (GetTime() - t.at))
 end
 
+-- A quest that left the log (turned in or abandoned) moves to the history list, the latest 20 kept.
+local function ArchiveSession(title, s)
+    s.active = false
+    db.history[#db.history + 1] = s
+    while #db.history > 20 do table.remove(db.history, 1) end
+    if db.quests[title] == s then db.quests[title] = nil end
+    pending[title] = nil
+end
+
 local function ScanQuests()
     local seen = {}
     local pend = 0
@@ -491,10 +500,7 @@ local function ScanQuests()
             seen[title] = true
             local s = db.quests[title]
             if not s or not s.active then
-                if s then
-                    db.history[#db.history + 1] = s
-                    while #db.history > 20 do table.remove(db.history, 1) end
-                end
+                if s then ArchiveSession(title, s) end
                 s = NewSession(title)
                 db.quests[title] = s
                 Notice("Tracking '" .. title .. "'.")
@@ -536,6 +542,7 @@ local function ScanQuests()
             QuestLeftLog(title)
             Notice("'" .. title .. "' left your log. Total time in log " .. FormatTime(s.elapsed + (s.idle or 0))
                 .. " (active " .. FormatTime(s.elapsed) .. ").")
+            ArchiveSession(title, s)
         end
     end
 end
@@ -730,6 +737,10 @@ local function BuildUI()
         GameTooltip:Show()
     end)
     ui.idleHit:SetScript("OnLeave", function() GameTooltip:Hide() end)
+    -- the hover area must not stop the window being dragged from this spot
+    ui.idleHit:RegisterForDrag("LeftButton")
+    ui.idleHit:SetScript("OnDragStart", function() if not db.locked then ui:StartMoving() end end)
+    ui.idleHit:SetScript("OnDragStop", function() ui:GetScript("OnDragStop")(ui) end)
     ui.close = CreateFrame("Button", nil, ui, "UIPanelCloseButton")
     ui.close:SetPoint("TOPRIGHT", 2, 0)
     ui.close:HookScript("OnClick", function() db.hidden = true end)
@@ -1003,11 +1014,18 @@ local function BuildUI()
         end
         GameTooltip:Show()
     end
-    ui.xpBar:SetScript("OnEnter", function(self) self.qmtHover = true; ShowXPTooltip(self) end)
+    ui.xpBar:SetScript("OnEnter", function(self)
+        self.qmtHover, self.qmtShift = true, IsShiftKeyDown() and true or false
+        ShowXPTooltip(self)
+    end)
     ui.xpBar:SetScript("OnLeave", function(self) self.qmtHover = false; GameTooltip:Hide() end)
-    -- pressing or releasing Shift while hovering switches between the short and the expanded tooltip
-    ui.xpBar:RegisterEvent("MODIFIER_STATE_CHANGED")
-    ui.xpBar:SetScript("OnEvent", function(self) if self.qmtHover then ShowXPTooltip(self) end end)
+    -- pressing or releasing Shift while hovering switches between the short and the expanded tooltip.
+    -- Checked every frame while hovered: MODIFIER_STATE_CHANGED isn't reliably delivered on this client.
+    ui.xpBar:SetScript("OnUpdate", function(self)
+        if not self.qmtHover then return end
+        local shift = IsShiftKeyDown() and true or false
+        if shift ~= self.qmtShift then self.qmtShift = shift; ShowXPTooltip(self) end
+    end)
 
     if db.pos then
         ui:ClearAllPoints()
@@ -1146,7 +1164,7 @@ Refresh = function()
         -- tracking started or from a source we couldn't see
         local logItems = 0
         for _, o in ipairs(s.objectives) do
-            if o.type == "item" then logItems = logItems + (tonumber((o.text or ""):match("^(%d+)/")) or 0) end
+            if o.type == "item" then logItems = logItems + (tonumber((o.text or ""):match("(%d+)/%d+")) or 0) end
         end
         T[2].qmtTracked, T[2].qmtLog = items, logItems
         T[2].value:SetText(hasItem and math.max(items, logItems) or drops)
@@ -1529,7 +1547,14 @@ local function OnLootOpened()
             if not NotSecret(g) then g = nil end
             if g then
                 guid = guid or g
-                if not seen[g] then seen[g] = true; order[#order + 1] = g end
+                if not seen[g] then
+                    seen[g] = true; order[#order + 1] = g
+                    -- the window is read on both LOOT_READY and LOOT_OPENED (and again when a corpse is reopened):
+                    -- replace this corpse's slots rather than storing them twice
+                    for i = #lootPending, 1, -1 do
+                        if lootPending[i].guid == g then table.remove(lootPending, i) end
+                    end
+                end
                 -- remember this slot's contents against its own corpse
                 local ok = pcall(function()
                     local now = GetTime()
@@ -1837,6 +1862,10 @@ frame:SetScript("OnEvent", function(_, event, ...)
         db = QuestMobTrackerDB
         db.quests = db.quests or {}
         db.history = db.history or {}
+        -- older versions left finished quests in db.quests for good: move them to the history list
+        for title, s in pairs(db.quests) do
+            if not s.active then ArchiveSession(title, s) end
+        end
         -- "Next quest" used to save a temporary focus; it must not turn into a permanent lock
         if db.focusSoft then db.focus = nil end
         db.focusSoft, db.focusAt = nil, nil
@@ -1856,6 +1885,11 @@ frame:SetScript("OnEvent", function(_, event, ...)
             login.rep = type(s.rep) == "table" and s.rep or {}
         elseif initial then
             db.session = nil
+        end
+        -- lastActive is a GetTime() value, which counts from when the computer started: one saved before a
+        -- restart can lie in the future, so it only means something within the same game session
+        if initial then
+            for _, s in pairs(db.quests) do s.lastActive = nil end
         end
     elseif event == "PLAYER_LOGOUT" then
         db.session = { xp = login.xp, copper = login.copper, turnedIn = login.turnedIn, rep = login.rep }
@@ -1990,6 +2024,15 @@ end)
 ---------------------------------------------------------------------------
 -- Settings window (gear button, /qmt config, and an entry in the game's AddOns options)
 ---------------------------------------------------------------------------
+-- clears every tracked session, and the in-memory stats of mobs not yet tied to a quest
+local function ResetSessions()
+    db.quests = {}
+    wipe(pending)
+    ScanQuests()
+    Refresh()
+    print_("All sessions reset.")
+end
+
 local config
 OpenConfig = function()
     if config then config:SetShown(not config:IsShown()); return end
@@ -2058,12 +2101,13 @@ OpenConfig = function()
     local reset = CreateFrame("Button", nil, config, "UIPanelButtonTemplate")
     reset:SetSize(150, 24); reset:SetPoint("BOTTOMLEFT", 18, 16)
     reset:SetText("Reset all sessions")
-    reset:SetScript("OnClick", function()
-        db.quests = {}
-        ScanQuests()
-        Refresh()
-        print_("All sessions reset.")
-    end)
+    StaticPopupDialogs["QMT_RESET"] = {
+        text = "Reset all tracked quest sessions?\nKills, drops, XP, gold and times are cleared.",
+        button1 = YES or "Yes", button2 = NO or "No",
+        OnAccept = function() ResetSessions() end,
+        timeout = 0, whileDead = true, hideOnEscape = true, preferredIndex = 3,
+    }
+    reset:SetScript("OnClick", function() StaticPopup_Show("QMT_RESET") end)
     local hint = Text(config, "GameFontNormalSmall")
     hint:SetPoint("BOTTOMLEFT", 18, 48); hint:SetTextColor(0.5, 0.52, 0.58)
     hint:SetText("Drag the window to move it.")
@@ -2125,7 +2169,7 @@ UpdateMinimapButton = function()
             self:SetScript("OnUpdate", function()
                 local mx, my = Minimap:GetCenter()
                 local px, py = GetCursorPosition()
-                local s = UIParent:GetEffectiveScale()
+                local s = Minimap:GetEffectiveScale()   -- GetCenter is in the minimap's own scale
                 db.minimapAngle = math.deg(math.atan2(py / s - my, px / s - mx))
                 PlaceMinimapButton()
             end)
@@ -2152,9 +2196,7 @@ SLASH_QMT1 = "/qmt"
 SlashCmdList["QMT"] = function(input)
     local cmd = (input or ""):match("^(%S*)"):lower()
     if cmd == "reset" then
-        db.quests = {}
-        ScanQuests()
-        print_("All sessions reset.")
+        ResetSessions()
     elseif cmd == "config" or cmd == "settings" or cmd == "options" then
         local ok, err = pcall(OpenConfig)
         if not ok then print_("Could not open settings: " .. tostring(err)) end

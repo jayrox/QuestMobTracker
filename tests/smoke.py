@@ -113,6 +113,21 @@ check("an unrelated target is not credited", not s.mobs["Unrelated Target"])
 ev(f,"LOOT_CLOSED"); QuestMobTrackerDB.traceLoot=true
 ev(f,"CHAT_MSG_MONEY","You loot 3 Silver.")
 check("coin goes to the corpse that held it", sawLine("source=Mob Beta") and (a.copper or 0) == 0)
+
+print("== the window is read on LOOT_READY and LOOT_OPENED: two corpses in a row each count a drop")
+local dropsBefore = a.drops
+for _, g in ipairs({"Creature-0-1-1-1-111-0000C", "Creature-0-1-1-1-111-0000D"}) do
+  slots={{g=g,link="|cffffffff|Hitem:1::::::::|h[Buzzard Feather]|h|r"}}
+  ev(f,"LOOT_READY"); ev(f,"LOOT_OPENED")
+  ev(f,"CHAT_MSG_LOOT","You receive loot: |cffffffff|Hitem:1::::::::|h[Buzzard Feather]|h|r.")
+  ev(f,"LOOT_CLOSED"); t0=t0+5
+end
+check("each corpse counts its own drop", a.drops == dropsBefore + 2 and a.items == 3)
+
+print("== a lastActive saved before a PC restart is cleared on a fresh login")
+s.lastActive = 1e9
+ev(f,"PLAYER_ENTERING_WORLD", true, false)
+check("lastActive cleared on login", s.lastActive == nil)
 QuestMobTrackerDB.traceLoot=true
 local qlog={}
 for n,id in ipairs{"Feathers","Abandoned","XPFirst","LeftFirst","Msg","Distract","QuestieOnly"} do qlog[n]={title=id,id=n} end
@@ -132,8 +147,11 @@ for _,cb in ipairs(qcbs) do cb(7,nil,3) end
 print("--6 Questie says abandoned: ignored")
 for _,cb in ipairs(qcbs) do cb(8,nil,4) end
 count()
+local inHistory = false
+for _, h in ipairs(QuestMobTrackerDB.history) do if h.title == "Abandoned" then inHistory = true end end
+check("a quest that left the log moves to history", inHistory and QuestMobTrackerDB.quests.Abandoned == nil)
 
-UISpecialFrames={}
+UISpecialFrames={}; StaticPopupDialogs={}
 SlashCmdList.QMT("config"); SlashCmdList.QMT("config"); SlashCmdList.QMT("config")
 print("config ok", #UISpecialFrames)
 local sl

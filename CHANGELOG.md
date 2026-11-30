@@ -2,6 +2,16 @@
 
 Versions follow [Semantic Versioning](https://semver.org): MAJOR.MINOR.PATCH.
 
+## 0.4.39
+
+- Fixed: looting two of the same mob in a row could credit the second drop to the first corpse, so drops were undercounted.
+- Fixed: after restarting the computer the active timer could keep running and the game tracker focus could be ignored.
+- Fixed: the Drops tooltip showed 0 under "In quest log".
+- Quests that leave the log now go straight to /qmt history (the latest 20 are kept), and older finished quests move there too.
+- "Reset all sessions" in settings now asks first.
+- Holding Shift over the XP bar now expands the tooltip reliably.
+- The minimap button follows the cursor when the minimap is scaled, and the window can be dragged from the idle timer.
+
 ## 0.4.38
 
 - Hover the idle / in-log line under the timer to see when the quest was accepted, with how long ago that was. Quests already saved before this version have no recorded time.
