@@ -59,11 +59,18 @@ C_QuestLog={
  IsComplete=function() return false end,
  GetQuestObjectives=function() return {{type="item",text="0/4 Buzzard Feather"}} end}
 QuestieLoader={ImportModule=function(self,m)
+  if m=="ZoneDB" then return {GetAreaIdByUiMapId=function(self,map) return map==1 and 357 or 33 end} end
   if m~="QuestieDB" then return nil end
-  return {QueryQuestSingle=function() return {[3]={{100}}} end,
-          QueryItemSingle=function(id,k) if k=="npcDrops" then return {1} end end,
+  return {QueryQuestSingle=function(id,k) if id==50 then return {[3]={{200},{201}}} end return {[3]={{100}}} end,
+          QueryItemSingle=function(id,k)
+            if id==200 then if k=="name" then return "Feralas Ahi" elseif k=="objectDrops" then return {900} end return nil end
+            if id==201 then if k=="name" then return "Misty Reed Mahi Mahi" elseif k=="objectDrops" then return {901} end return nil end
+            if k=="name" then return "Buzzard Feather" end
+            if k=="npcDrops" then return {1} end end,
           QueryNPCSingle=function(id,k) if id==111 then return "Mob Alpha" elseif id==222 then return "Mob Beta" end return "Some Other Buzzard" end,
-          QueryObjectSingle=function() return nil end}
+          QueryObjectSingle=function(id,k)
+            if k=="spawns" then if id==900 then return {[357]={{60,40}}} elseif id==901 then return {[33]={{20,20}}} end end
+            if id==900 and k=="name" then return "Feralas Ahi Fishing Location" end if id==901 and k=="name" then return "Misty Reed Mahi Mahi Fishing Location" end return nil end}
 end}
 LOOT_ITEM_SELF="You receive loot: %s."
 COMBATLOG_XPGAIN_FIRSTPERSON="%s dies, you gain %d experience."
@@ -150,6 +157,27 @@ count()
 local inHistory = false
 for _, h in ipairs(QuestMobTrackerDB.history) do if h.title == "Abandoned" then inHistory = true end end
 check("a quest that left the log moves to history", inHistory and QuestMobTrackerDB.quests.Abandoned == nil)
+
+print("== fishing: the catch goes to the quest's fishing location, not the bobber")
+qlog={{title="Nat Pagle",id=50}}
+C_QuestLog.GetQuestObjectives=function(id) if id==50 then return {{type="item",text="Feralas Ahi: 0/1"},{type="item",text="Misty Reed Mahi Mahi: 0/1"}} end return {} end
+ev(f,"QUEST_LOG_UPDATE")
+slots={{g="GameObject-0-1-1-1-35591-0000F",link="|cffffffff|Hitem:200::::::::|h[Feralas Ahi]|h|r"}}
+target={exists=false}
+ev(f,"LOOT_READY"); ev(f,"LOOT_OPENED")
+ev(f,"CHAT_MSG_LOOT","You receive loot: |cffffffff|Hitem:200::::::::|h[Feralas Ahi]|h|r.")
+ev(f,"LOOT_CLOSED")
+local nat=QuestMobTrackerDB.quests["Nat Pagle"]
+local loc=nat and nat.mobs["Feralas Ahi Fishing Location"]
+check("a fished catch goes to its fishing location", loc and loc.items==1 and loc.drops==1 and nat.isObject["Feralas Ahi Fishing Location"])
+print("== fishing: a junk catch counts as a catch at the spot in the zone you're in")
+C_Map={GetBestMapForUnit=function() return 2 end, GetPlayerMapPosition=function() return {GetXY=function() return 0.2,0.2 end} end}
+slots={{g="GameObject-0-1-1-1-35591-00010",link="|cffffffff|Hitem:300::::::::|h[Raw Mithril Head Trout]|h|r"}}
+ev(f,"LOOT_READY"); ev(f,"LOOT_OPENED")
+ev(f,"CHAT_MSG_LOOT","You receive loot: |cffffffff|Hitem:300::::::::|h[Raw Mithril Head Trout]|h|r.")
+ev(f,"LOOT_CLOSED")
+local mahi=nat.mobs["Misty Reed Mahi Mahi Fishing Location"]
+check("junk catch counts once at the zone's spot", mahi and mahi.kills==1 and mahi.items==0 and mahi.loot and mahi.loot["Raw Mithril Head Trout"] and loc.kills==0)
 
 UISpecialFrames={}; StaticPopupDialogs={}
 SlashCmdList.QMT("config"); SlashCmdList.QMT("config"); SlashCmdList.QMT("config")

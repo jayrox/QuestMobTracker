@@ -2,6 +2,12 @@
 
 Versions follow [Semantic Versioning](https://semver.org): MAJOR.MINOR.PATCH.
 
+## 0.4.40
+
+- Fishing quests are tracked: each catch counts at the quest's fishing spot in the zone you're in, and quest fish go to their own spot. The Kills tile and column read "Catches" while fishing, with the catch rate under the tile.
+- A quest item that comes from a single world object is credited to that object even when the loot source can't be named.
+- The card hint fits the quest: fish at a spot, loot a source, or kill a mob.
+
 ## 0.4.39
 
 - Fixed: looting two of the same mob in a row could credit the second drop to the first corpse, so drops were undercounted.

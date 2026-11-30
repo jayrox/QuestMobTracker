@@ -198,6 +198,69 @@ local function QuestieMobs(questId)
     return result, result2
 end
 
+-- Optional (Questie): for each objective item, the world objects that give it, and whether any creature drops it.
+-- Used when the loot source can't be named (fishing: the "corpse" is the bobber), so a catch of "Feralas Ahi"
+-- goes to "Feralas Ahi Fishing Location". Cached in memory per quest.
+local itemSrcCache = {}
+local function QuestieItemSources(questId)
+    if not questId or not QuestieLoader or not QuestieLoader.ImportModule then return nil end
+    if itemSrcCache[questId] then return itemSrcCache[questId] end
+    local ok, out = pcall(function()
+        local DB = QuestieLoader:ImportModule("QuestieDB")
+        if not DB or not DB.QueryQuestSingle or not DB.QueryItemSingle then return nil end
+        local objectives = DB.QueryQuestSingle(questId, "objectives")
+        if type(objectives) ~= "table" then return nil end
+        local t, any = {}, false
+        for _, o in ipairs(objectives[3] or {}) do
+            local name = o[1] and DB.QueryItemSingle(o[1], "name")
+            if type(name) == "string" then
+                local objs = {}
+                for _, id in ipairs(DB.QueryItemSingle(o[1], "objectDrops") or {}) do
+                    local oname = DB.QueryObjectSingle and DB.QueryObjectSingle(id, "name")
+                    if oname then objs[#objs + 1] = { name = oname, spawns = DB.QueryObjectSingle(id, "spawns") } end
+                end
+                local npcs = DB.QueryItemSingle(o[1], "npcDrops")
+                t[name] = { objs = objs, fromMobs = type(npcs) == "table" and #npcs > 0 }
+                any = true
+            end
+        end
+        return any and t or nil
+    end)
+    if ok and out then itemSrcCache[questId] = out; return out end
+end
+
+-- Fishing: the loot window's source is the bobber (game object 35591), which names nothing.
+local function IsBobber(guid)
+    return type(guid) == "string" and guid:match("^GameObject%-%d+%-%d+%-%d+%-%d+%-(%d+)") == "35591"
+end
+
+-- The quest's fishing location (a world object giving one of its items) in the zone you're in, nearest first.
+local function FishingSpotHere(s)
+    local srcs = QuestieItemSources(s.questId)
+    if not srcs or not (C_Map and C_Map.GetBestMapForUnit) then return nil end
+    local ok, spot = pcall(function()
+        local map = C_Map.GetBestMapForUnit("player")
+        local ZoneDB = map and QuestieLoader:ImportModule("ZoneDB")
+        local area = ZoneDB and ZoneDB.GetAreaIdByUiMapId and ZoneDB:GetAreaIdByUiMapId(map)
+        if not area then return nil end
+        local px, py
+        local pos = C_Map.GetPlayerMapPosition and C_Map.GetPlayerMapPosition(map, "player")
+        if pos then px, py = pos:GetXY(); px, py = px * 100, py * 100 end
+        local best, bestD
+        for _, e in pairs(srcs) do
+            for _, o in ipairs(e.objs) do
+                local pts = type(o.spawns) == "table" and o.spawns[area]
+                for _, pt in ipairs(type(pts) == "table" and pts or {}) do
+                    local d = (px and pt[1] and pt[2]) and ((pt[1] - px) ^ 2 + (pt[2] - py) ^ 2) or 0
+                    if not bestD or d < bestD then best, bestD = o.name, d end
+                end
+            end
+        end
+        return best
+    end)
+    return ok and spot or nil
+end
+
 -- Optional (Questie): where the quest is handed in, as "Name" and a second line "Continent, Zone · x, y". Cached; a failed lookup
 -- (database not ready, or no spawn data) is retried after 30s.
 local destCache, destFailedAt = {}, {}
@@ -886,7 +949,8 @@ local function BuildUI()
             GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
             GameTooltip:AddLine(name, 1, 0.82, 0)
             if m then
-                GameTooltip:AddDoubleLine("Kills", tostring(m.kills), 0.7, 0.7, 0.7, 1, 1, 1)
+                local isSpot = s.fishing and s.isObject and s.isObject[name]
+                GameTooltip:AddDoubleLine(isSpot and "Catches" or "Kills", tostring(m.kills), 0.7, 0.7, 0.7, 1, 1, 1)
                 GameTooltip:AddDoubleLine("Drops", tostring(m.drops), 0.7, 0.7, 0.7, 1, 1, 1)
             end
             local list = {}
@@ -1135,6 +1199,7 @@ Refresh = function()
         ui.title:SetText("Quest Mob Tracker")
         ui.timer:SetText("")
         ui.idle:SetText("")
+        ui.tiles[1].label:SetText("Kills"); ui.headRow.cols.kills:SetText("Kills")
         for _, t in ipairs(ui.tiles) do t.value:SetText("-"); t.sub:SetText("") end
         ui.cardTitle:SetText("No tracked quest")
         ui.cardSub:SetText("Needs a quest with kill, item or object objectives")
@@ -1159,7 +1224,8 @@ Refresh = function()
         ui.idle:SetText((s.started and "idle " or "in log ") .. FormatTime(s.idle))
 
         local T = ui.tiles
-        T[1].value:SetText(kills);  T[1].sub:SetText(string.format("%d / hr", kills / hours))
+        ui.headRow.cols.kills:SetText(s.fishing and "Catch" or "Kills")
+        T[1].label:SetText(s.fishing and "Catches" or "Kills"); T[1].value:SetText(kills);  T[1].sub:SetText(string.format("%d / hr", kills / hours))
         -- the quest log's own count is authoritative; ours can miss items picked up before
         -- tracking started or from a source we couldn't see
         local logItems = 0
@@ -1193,7 +1259,7 @@ Refresh = function()
                 objectiveText = true
             else
                 ui.cardTitle:SetText(hasItem and "No drops yet" or "No kills yet")
-                ui.cardSub:SetText(#names > 0 and "Kill a listed mob below" or "Waiting for a matching mob")
+                ui.cardSub:SetText(#names > 0 and (s.fishing and "Fish at a listed spot below" or (s.knownObjs and not s.known) and "Loot a listed source below" or "Kill a listed mob below") or "Waiting for a matching mob")
             end
         end
 
@@ -1206,7 +1272,7 @@ Refresh = function()
                 local m = s.mobs[name] or { kills = 0, drops = 0, items = 0, xp = 0, copper = 0 }
                 local isObj = (s.isObject and s.isObject[name]) or (s.knownObjs and s.knownObjs[name] and not (s.known and s.known[name]))
                 r.name:SetText(isObj and (ObjectIcon() .. name) or name)
-                r.cols.kills:SetText(isObj and "-" or m.kills)
+                r.cols.kills:SetText((isObj and m.kills == 0) and "-" or m.kills)   -- objects: fishing catches
                 r.cols.drops:SetText(hasItem and m.items or "-")
                 r.cols.xp:SetText(m.xp)
                 r.cols.gold:SetText(ShortMoney(m.copper))
@@ -1585,6 +1651,23 @@ local function OnLootOpened()
     if not name and (not guid or UGuid("target") == guid) then name = UName("target") end
     name = name or (not guid and lastXPName and lastXPAt and GetTime() - lastXPAt < 30 and lastXPName) or nil
     lastLoot.name = name
+    -- fishing: each cast (its own bobber) counts once as a catch at the quest's fishing spot in this zone
+    if IsBobber(guid) then
+        if not counted[guid] then
+            counted[guid] = GetTime()
+            for _, s in ipairs(ActiveSessions()) do
+                local spot = FishingSpotHere(s)
+                if spot then
+                    s.members[spot] = true
+                    s.isObject = s.isObject or {}; s.isObject[spot] = true
+                    local m = Mob(s, spot); m.kills = m.kills + 1
+                    s.fishing, s.started, s.lastActive = true, true, GetTime()
+                    if db.traceLoot then print_("fishing trace: catch at " .. spot .. " for '" .. s.title .. "'") end
+                end
+            end
+        end
+        return   -- a bobber is not a corpse: nothing to claim
+    end
     -- Fallback kill: looting a creature corpse we never counted (no combat log here, and no XP message
     -- for grey mobs).
     for _, g in ipairs(order) do
@@ -1623,6 +1706,8 @@ local function OnChatLoot(msg)
                 local pname = NameForGuid(entry.guid)
                 if pname then src, isObj, lootGuid = pname, false, entry.guid end
             end
+            local fishing = IsBobber(entry and entry.guid or lootGuid)
+            if fishing then lootGuid = entry and entry.guid or lootGuid end
             if not src then
                 local obj = WorldObjectName()
                 if obj then
@@ -1636,6 +1721,11 @@ local function OnChatLoot(msg)
             local family = ItemFamily(itemName)
             for _, s in ipairs(ActiveSessions()) do
                 local matched = false
+                local src, isObj = src, isObj
+                if fishing then   -- a catch belongs to the quest's fishing spot you're at
+                    local spot = FishingSpotHere(s)
+                    if spot then src, isObj = spot, true end
+                end
                 -- A precursor of an objective item ("Untested X Sample" for "Acceptable X Sample"): the mob that dropped
                 -- it belongs to the quest, even though the objective item itself is made by using it.
                 if family and not isObj then
@@ -1677,6 +1767,13 @@ local function OnChatLoot(msg)
                             local only, n = nil, 0
                             for oname in pairs(s.knownObjs) do only = oname; n = n + 1 end
                             if n == 1 then src, isObj = only, true end
+                        end
+                        -- the source isn't one of this quest's (a fishing bobber, or nothing we could name): when this item
+                        -- comes from one world object only and from no creature, it came from there
+                        if not converted and (isObj or not Related(s, src)) then
+                            local srcs = QuestieItemSources(s.questId)
+                            local e = srcs and srcs[itemName]
+                            if e and not e.fromMobs and #e.objs == 1 then src, isObj = e.objs[1].name, true end
                         end
                         if s.knownObjs and s.knownObjs[src] then isObj = true end
                         s.members[src] = true
