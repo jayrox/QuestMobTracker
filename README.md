@@ -16,10 +16,13 @@ Questie is optional. If installed, its database is used to list the mobs and obj
 - The quest's objectives, coloured from red to green as they near completion. Kill, item, object and reputation objectives are tracked.
 - Quests with nothing to count, such as escort and "speak with" quests, show their objective text instead. Any completed quest also shows where to hand it in, when Questie has it.
 - The time left on timed quests, in amber and then red in the last five minutes. It stays up until the quest is handed in.
+- Fishing quests, like Nat Pagle's: each catch counts at the fishing spot you're at, and the quest fish land on their own spot. The tile and table read "Catches" while you fish.
 - Items that are made by using another item, like turning an Untested sample into an Acceptable one, are tied back to the mobs that dropped the first item.
 - A level bar along the bottom: current XP, XP from finished quests, and a preview of the focused quest's reward. Hover it for the session totals, including the reputation gained. Hold Shift while hovering to list the completed quests by zone, with their XP and gold rewards. The totals survive `/reload` and start over on a new login.
 
 ![XP bar tooltip](media/exp_hover.png)
+
+![Fishing quest](media/main_fishing.png)
 
 The window follows the quest focused in the game's tracker. Use `/qmt focus` to lock it to one.
 
