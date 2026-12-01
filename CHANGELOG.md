@@ -2,6 +2,12 @@
 
 Versions follow [Semantic Versioning](https://semver.org): MAJOR.MINOR.PATCH.
 
+## 0.4.41
+
+- Quest items you buy, craft, or take from the mailbox, bank or a trade are credited to Vendor, Auction House, Crafted, Mailbox, Bank or Trade instead of "Unknown source". The card reads "Latest item" for these.
+- Quests whose items no mob or object drops show "Buy, craft or trade for these items".
+- Fixed: a stack (like "Iron Bar x12") counted as one item.
+
 ## 0.4.40
 
 - Fishing quests are tracked: each catch counts at the quest's fishing spot in the zone you're in, and quest fish go to their own spot. The Kills tile and column read "Catches" while fishing, with the catch rate under the tile.

@@ -18,7 +18,7 @@ local guidNames = {}
 local cleuSeen = {}   -- debug: combat log subevents seen
 local lastLoot = { token = 0 }
 local lastLootSrc   -- {name=, at=} last corpse/object whose loot window we opened (outlives lastLoot)
-local lootPatterns, xpPattern, moneyPatterns, slainSuffix, questDonePat, questExpPat, questMoneyPat
+local lootPatterns, createdPatterns, xpPattern, moneyPatterns, slainSuffix, questDonePat, questExpPat, questMoneyPat
 local scanErrShown   -- only report a quest-scan error once
 -- This client can hand back "secret" values (e.g. a unit's GUID or name while it is restricted). A secret can't be
 -- used as a table key, compared or pattern-matched, so unit lookups return nil for one and callers just skip it.
@@ -227,6 +227,20 @@ local function QuestieItemSources(questId)
         return any and t or nil
     end)
     if ok and out then itemSrcCache[questId] = out; return out end
+end
+
+-- True when Questie names no mob or world object for any of the quest's items: they're bought, crafted or traded.
+local function ItemsNotLooted(s)
+    local srcs = QuestieItemSources(s.questId)
+    if not srcs then return false end
+    local any = false
+    for _, o in ipairs(s.objectives or {}) do
+        if o.type ~= "item" then return false end
+        local e = srcs[o.name]
+        if not e or e.fromMobs or #e.objs > 0 then return false end
+        any = true
+    end
+    return any
 end
 
 -- Fishing: the loot window's source is the bobber (game object 35591), which names nothing.
@@ -515,6 +529,68 @@ local function TimeLeft(title)
     return math.max(0, t.left - (GetTime() - t.at))
 end
 
+-- Items that don't come from a corpse or world object: bought, crafted, or taken from the mail, bank or a trade.
+-- The window that was open says where. Mail, bank and trade print no loot line, so for those the quest log's
+-- item count going up is what tells us.
+local WINDOWS = {
+    MERCHANT_SHOW = { "merchant", "Vendor" },            MERCHANT_CLOSED = { "merchant" },
+    AUCTION_HOUSE_SHOW = { "auction", "Auction House" }, AUCTION_HOUSE_CLOSED = { "auction" },
+    MAIL_SHOW = { "mail", "Mailbox", true },             MAIL_CLOSED = { "mail" },
+    BANKFRAME_OPENED = { "bank", "Bank", true },         BANKFRAME_CLOSED = { "bank" },
+    TRADE_SHOW = { "trade", "Trade", true },             TRADE_CLOSED = { "trade" },
+}
+local CRAFTED = "Crafted"
+local openWindows = {}   -- key -> { label=, silent=, opened=, closed= }
+local recentChatItem = {}   -- item name -> GetTime() of its last loot line
+
+local function OnWindowEvent(event)
+    local w = WINDOWS[event]
+    if not w then return end
+    if w[2] then
+        openWindows[w[1]] = { label = w[2], silent = w[3], opened = GetTime() }
+    elseif openWindows[w[1]] then
+        openWindows[w[1]].closed = GetTime()
+    end
+end
+
+-- The most recently opened window that is still open (or closed a moment ago); silentOnly for mail, bank and trade.
+local function WindowSource(silentOnly)
+    local best
+    local now = GetTime()
+    for _, w in pairs(openWindows) do
+        if (not w.closed or now - w.closed < 2) and (w.silent or not silentOnly)
+            and (not best or w.opened > best.opened) then best = w end
+    end
+    return best and best.label
+end
+
+-- Count an item that arrived from somewhere other than a mob or object.
+local function CreditOther(s, src, itemName, link, count)
+    s.members[src] = true
+    s.other = s.other or {}
+    s.other[src] = true
+    s.lastActive = GetTime()
+    s.started = true
+    s.latest = { item = itemName, count = count, mob = src, at = time() }
+    local m = Mob(s, src)
+    m.items = m.items + count
+    m.drops = m.drops + 1
+    AddLoot(m, itemName, link, count)
+end
+
+-- The quest log's item count went up: when mail, the bank or a trade is open and no loot line named the item, credit that.
+local function CheckSilentGain(s, itemName, prev, cur)
+    if not prev or cur <= prev then return end
+    local src = WindowSource(true)
+    if not src then return end
+    local at = GetTime()
+    C_Timer.After(1, function()   -- give a loot line for the same item time to arrive
+        if recentChatItem[itemName] and recentChatItem[itemName] > at - 2 then return end
+        if s.active == false then return end
+        CreditOther(s, src, itemName, nil, cur - prev)
+    end)
+end
+
 -- A quest that left the log (turned in or abandoned) moves to the history list, the latest 20 kept.
 local function ArchiveSession(title, s)
     s.active = false
@@ -567,6 +643,15 @@ local function ScanQuests()
                 s = NewSession(title)
                 db.quests[title] = s
                 Notice("Tracking '" .. title .. "'.")
+            end
+            -- item counts from the log, to catch items that arrive without a loot line (mail, bank, trade)
+            s.have = s.have or {}
+            for _, o in ipairs(objs) do
+                if o.type == "item" then
+                    local cur = tonumber((o.text or ""):match("(%d+)/%d+")) or 0
+                    CheckSilentGain(s, o.name, s.have[o.name], cur)
+                    s.have[o.name] = cur
+                end
             end
             s.objectives = objs
             s.questId = q.questId
@@ -1245,7 +1330,8 @@ Refresh = function()
         if hasItem and s.latest then
             ui.cardTitle:SetText(string.format("%s |cffaaaaaax%d|r", s.latest.item, s.latest.count))
             local ago = Ago(s.latest.at)
-            ui.cardSub:SetText("Latest drop · " .. s.latest.mob .. (ago ~= "" and (" · " .. ago) or ""))
+            local how = (s.other and s.other[s.latest.mob]) and "Latest item · " or "Latest drop · "
+            ui.cardSub:SetText(how .. s.latest.mob .. (ago ~= "" and (" · " .. ago) or ""))
         elseif not hasItem and s.latestKill then
             ui.cardTitle:SetText(s.latestKill.name)
             local ago = Ago(s.latestKill.at)
@@ -1259,7 +1345,8 @@ Refresh = function()
                 objectiveText = true
             else
                 ui.cardTitle:SetText(hasItem and "No drops yet" or "No kills yet")
-                ui.cardSub:SetText(#names > 0 and (s.fishing and "Fish at a listed spot below" or (s.knownObjs and not s.known) and "Loot a listed source below" or "Kill a listed mob below") or "Waiting for a matching mob")
+                ui.cardSub:SetText(#names > 0 and (s.fishing and "Fish at a listed spot below" or (s.knownObjs and not s.known) and "Loot a listed source below" or "Kill a listed mob below")
+                    or ItemsNotLooted(s) and "Buy, craft or trade for these items" or "Waiting for a matching mob")
             end
         end
 
@@ -1272,7 +1359,8 @@ Refresh = function()
                 local m = s.mobs[name] or { kills = 0, drops = 0, items = 0, xp = 0, copper = 0 }
                 local isObj = (s.isObject and s.isObject[name]) or (s.knownObjs and s.knownObjs[name] and not (s.known and s.known[name]))
                 r.name:SetText(isObj and (ObjectIcon() .. name) or name)
-                r.cols.kills:SetText((isObj and m.kills == 0) and "-" or m.kills)   -- objects: fishing catches
+                local other = s.other and s.other[name]   -- vendor, crafted, mail...
+                r.cols.kills:SetText(((isObj or other) and m.kills == 0) and "-" or m.kills)   -- objects: fishing catches
                 r.cols.drops:SetText(hasItem and m.items or "-")
                 r.cols.xp:SetText(m.xp)
                 r.cols.gold:SetText(ShortMoney(m.copper))
@@ -1412,8 +1500,18 @@ end
 ---------------------------------------------------------------------------
 local function BuildPatterns()
     lootPatterns = {}
-    for _, g in ipairs({ "LOOT_ITEM_SELF", "LOOT_ITEM_SELF_MULTIPLE", "LOOT_ITEM_PUSHED_SELF", "LOOT_ITEM_PUSHED_SELF_MULTIPLE" }) do
+    -- the "x%d" forms first: the single form's (.+) would also match "[Iron Bar]x12" and count it as one
+    for _, g in ipairs({ "LOOT_ITEM_SELF_MULTIPLE", "LOOT_ITEM_SELF", "LOOT_ITEM_PUSHED_SELF_MULTIPLE", "LOOT_ITEM_PUSHED_SELF" }) do
         if _G[g] then lootPatterns[#lootPatterns + 1] = GP(_G[g], true) end
+    end
+    -- "You create: X." from a profession (or from using an item)
+    createdPatterns = {}
+    for _, g in ipairs({ "LOOT_ITEM_CREATED_SELF_MULTIPLE", "LOOT_ITEM_CREATED_SELF" }) do
+        if _G[g] then
+            local p = GP(_G[g], true)
+            lootPatterns[#lootPatterns + 1] = p
+            createdPatterns[p] = true
+        end
     end
     xpPattern = GP(COMBATLOG_XPGAIN_FIRSTPERSON or "%s dies, you gain %d experience."):gsub("%$$", "")
     moneyPatterns = {
@@ -1708,6 +1806,12 @@ local function OnChatLoot(msg)
             end
             local fishing = IsBobber(entry and entry.guid or lootGuid)
             if fishing then lootGuid = entry and entry.guid or lootGuid end
+            recentChatItem[itemName] = GetTime()
+            -- not from a corpse or object: crafted, or bought at a vendor or the auction house
+            local via
+            if not entry and not fishing and not lastLoot.name then
+                via = createdPatterns[p] and CRAFTED or WindowSource()
+            end
             if not src then
                 local obj = WorldObjectName()
                 if obj then
@@ -1722,13 +1826,24 @@ local function OnChatLoot(msg)
             for _, s in ipairs(ActiveSessions()) do
                 local matched = false
                 local src, isObj = src, isObj
+                -- bought or crafted: counts for a quest that asks for this item, unless it's made from a precursor
+                -- whose drop was already counted (that's handled below)
+                if via and not (family and s.feeder and s.feeder[family]) then
+                    for _, o in ipairs(s.objectives) do
+                        if o.type == "item" and o.name == itemName then
+                            CreditOther(s, via, itemName, link, count)
+                            break
+                        end
+                    end
+                    matched = true   -- nothing else to do for this quest
+                end
                 if fishing then   -- a catch belongs to the quest's fishing spot you're at
                     local spot = FishingSpotHere(s)
                     if spot then src, isObj = spot, true end
                 end
                 -- A precursor of an objective item ("Untested X Sample" for "Acceptable X Sample"): the mob that dropped
                 -- it belongs to the quest, even though the objective item itself is made by using it.
-                if family and not isObj then
+                if family and not isObj and not matched then
                     for _, o in ipairs(s.objectives) do
                         if o.type == "item" and o.name ~= itemName and ItemFamily(o.name) == family then
                             s.members[src] = true
@@ -2022,6 +2137,8 @@ frame:SetScript("OnEvent", function(_, event, ...)
         OnLootClosed()
     elseif event == "CHAT_MSG_LOOT" then
         OnChatLoot((...))
+    elseif WINDOWS[event] then
+        OnWindowEvent(event)
     elseif event == "CHAT_MSG_COMBAT_XP_GAIN" then
         OnChatXP((...))
     elseif event == "CHAT_MSG_MONEY" then
@@ -2073,6 +2190,9 @@ registering = "QUEST_TURNED_IN"; Registered("QUEST_TURNED_IN", pcall(frame.Regis
 registering = "CHAT_MSG_SYSTEM"; Registered("CHAT_MSG_SYSTEM", pcall(frame.RegisterEvent, frame, "CHAT_MSG_SYSTEM"))
 registering = "CHAT_MSG_COMBAT_FACTION_CHANGE"; Registered("CHAT_MSG_COMBAT_FACTION_CHANGE", pcall(frame.RegisterEvent, frame, "CHAT_MSG_COMBAT_FACTION_CHANGE"))
 registering = "CHAT_MSG_MONEY"; Registered("CHAT_MSG_MONEY", pcall(frame.RegisterEvent, frame, "CHAT_MSG_MONEY"))
+-- vendor, auction house, mail, bank and trade windows: where an item came from when no corpse was looted.
+-- Quietly skipped if this client lacks one of them.
+for e in pairs(WINDOWS) do pcall(frame.RegisterEvent, frame, e) end
 
 -- per-session lookup tables would otherwise grow with every mob ever seen
 local function PruneCaches(now)

@@ -61,8 +61,9 @@ C_QuestLog={
 QuestieLoader={ImportModule=function(self,m)
   if m=="ZoneDB" then return {GetAreaIdByUiMapId=function(self,map) return map==1 and 357 or 33 end} end
   if m~="QuestieDB" then return nil end
-  return {QueryQuestSingle=function(id,k) if id==50 then return {[3]={{200},{201}}} end return {[3]={{100}}} end,
+  return {QueryQuestSingle=function(id,k) if id==50 then return {[3]={{200},{201}}} elseif id==60 then return {[3]={{400}}} end return {[3]={{100}}} end,
           QueryItemSingle=function(id,k)
+            if id==400 then return k=="name" and "Thick Leather" or nil end
             if id==200 then if k=="name" then return "Feralas Ahi" elseif k=="objectDrops" then return {900} end return nil end
             if id==201 then if k=="name" then return "Misty Reed Mahi Mahi" elseif k=="objectDrops" then return {901} end return nil end
             if k=="name" then return "Buzzard Feather" end
@@ -73,6 +74,9 @@ QuestieLoader={ImportModule=function(self,m)
             if id==900 and k=="name" then return "Feralas Ahi Fishing Location" end if id==901 and k=="name" then return "Misty Reed Mahi Mahi Fishing Location" end return nil end}
 end}
 LOOT_ITEM_SELF="You receive loot: %s."
+LOOT_ITEM_PUSHED_SELF="You receive item: %s."
+LOOT_ITEM_CREATED_SELF="You create: %s."
+LOOT_ITEM_PUSHED_SELF_MULTIPLE="You receive item: %sx%d."
 COMBATLOG_XPGAIN_FIRSTPERSON="%s dies, you gain %d experience."
 SlashCmdList={}
 local pc=pcall
@@ -178,6 +182,34 @@ ev(f,"CHAT_MSG_LOOT","You receive loot: |cffffffff|Hitem:300::::::::|h[Raw Mithr
 ev(f,"LOOT_CLOSED")
 local mahi=nat.mobs["Misty Reed Mahi Mahi Fishing Location"]
 check("junk catch counts once at the zone's spot", mahi and mahi.kills==1 and mahi.items==0 and mahi.loot and mahi.loot["Raw Mithril Head Trout"] and loc.kills==0)
+
+print("== items that aren't looted: bought, crafted, taken from the mail")
+local timers={}
+C_Timer.After=function(_,fn) timers[#timers+1]=fn end
+local function flush() local t=timers; timers={}; for _,fn in ipairs(t) do fn() end end
+ev(f,"LOOT_CLOSED"); flush()   -- the loot window's source is forgotten after it closes
+t0=t0+200
+local have=0
+qlog={{title="Key Ingredients",id=60}}
+C_QuestLog.GetQuestObjectives=function(id) if id==60 then return {{type="item",text="Thick Leather: "..have.."/6"}} end return {} end
+ev(f,"QUEST_LOG_UPDATE")
+local ki=QuestMobTrackerDB.quests["Key Ingredients"]
+local leather="|cffffffff|Hitem:400::::::::|h[Thick Leather]|h|r"
+ev(f,"MERCHANT_SHOW"); ev(f,"CHAT_MSG_LOOT","You receive item: "..leather..".")
+have=1; ev(f,"QUEST_LOG_UPDATE"); ev(f,"MERCHANT_CLOSED"); t0=t0+10; flush()
+ev(f,"CHAT_MSG_LOOT","You create: "..leather..".")
+have=2; ev(f,"QUEST_LOG_UPDATE"); t0=t0+10; flush()
+ev(f,"MAIL_SHOW"); have=4; ev(f,"QUEST_LOG_UPDATE"); t0=t0+1; flush()
+-- an auction win taken from the mail, as a stack with its own loot line: counted once, at its full size
+ev(f,"CHAT_MSG_LOOT","You receive item: "..leather.."x3."); have=7; ev(f,"QUEST_LOG_UPDATE"); t0=t0+1; flush()
+ev(f,"MAIL_CLOSED")
+t0=t0+10
+local v, c, mb = ki.mobs.Vendor, ki.mobs.Crafted, ki.mobs.Mailbox
+check("a bought item counts for the vendor", v and v.items==1 and ki.other.Vendor)
+check("a crafted item counts as crafted", c and c.items==1 and ki.other.Crafted)
+check("items taken from the mail count for the mailbox", mb and mb.items==5)
+check("a stack's loot line counts the whole stack", mb and mb.drops==2 and mb.loot["Thick Leather"].count==5)
+check("no unknown source", not ki.mobs["Unknown source"])
 
 UISpecialFrames={}; StaticPopupDialogs={}
 SlashCmdList.QMT("config"); SlashCmdList.QMT("config"); SlashCmdList.QMT("config")
