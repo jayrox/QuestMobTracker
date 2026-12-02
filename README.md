@@ -34,7 +34,8 @@ The window stays on the quest focused in the game's tracker, even while you kill
 - `/qmt focus <quest>` locks the window to a quest by name. `/qmt focus` on its own goes back to following the game's tracker.
 - `/qmt scale <n>` makes the window bigger or smaller, from 0.4 to 2, for example `/qmt scale 1.2`.
 - `/qmt alpha <n>` sets how see-through the window is, from 0 to 1.
-- `/qmt zone` turns Questie's "Only Show Quests In Current Zone" tracker setting on or off. It's also in the settings window. While it's on, this window shows one of the zone's quests when nothing else is going on. Questie still hides quests you haven't tracked; tick "Track every quest in the zone" in settings to track all of the zone's quests as you enter it, plus quests from other zones with an open objective or their hand-in there. Other quests are left as they are.
+- `/qmt zone` turns Questie's "Only Show Quests In Current Zone" tracker setting on or off. It's also in the settings window. In a zone with none of your tracked quests, like a city, Questie lists them all until you reach a zone that has one; turn off "Show all quests in towns" in settings to keep the filter there. While it's on, this window shows one of the zone's quests when nothing else is going on. Questie still hides quests you haven't tracked.
+- "Track every quest in the zone" in settings tracks all of the zone's quests as you enter it, and untracks them when you leave. Quests you tracked yourself, and the quest focused in the game's tracker, are left alone. It works without Questie; with Questie it also tracks quests from other zones with an open objective or their hand-in there.
 - `/qmt reset` clears all the tracked sessions and starts fresh.
 - `/qmt history` lists the quests you've finished.
 - `/qmt kills` shows how your kills were counted. Useful when a kill seems to be missing.

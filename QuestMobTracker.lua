@@ -1214,13 +1214,17 @@ end
 local function QuestieProfile()
     return Questie and type(Questie.db) == "table" and type(Questie.db.profile) == "table" and Questie.db.profile or nil
 end
+-- On in Questie, or on but paused by us in a zone without any of your quests (see UpdateZonePause)
 local function QuestieZoneOnly()
     local p = QuestieProfile()
-    return p and p.trackerShowOnlyCurrentZoneQuests and true or false
+    return p and (p.trackerShowOnlyCurrentZoneQuests or (db and db.zoneOnlyPaused)) and true or false
 end
--- Questie's zone filter only hides other zones' quests: an untracked quest of this zone stays hidden. So while it's
--- on, every quest filed under the zone you're in gets a watch; Questie's tracker follows the game's watches.
--- Other zones' quests are left alone (Questie hides them anyway). Off unless turned on in settings.
+local function UpdateQuestieTracker()
+    pcall(function()   -- what Questie's own checkbox does after changing it
+        local T = QuestieLoader:ImportModule("QuestieTracker")
+        if T and T.Update then T:Update() end
+    end)
+end
 -- Questie's own rule for its "current zone" filter: a quest filed under another zone still belongs here when one of
 -- its open objectives is here, or, once complete, its hand-in. False when Questie doesn't know the quest.
 local function QuestieWorkHere(questId, complete, zoneId)
@@ -1254,34 +1258,104 @@ local function QuestieWorkHere(questId, complete, zoneId)
     return false
 end
 
-local function TrackZoneQuests()
-    if not (db and db.trackZoneQuests) or not QuestieZoneOnly() then return end
-    if not (C_QuestLog and C_QuestLog.AddQuestWatch and C_QuestLog.GetQuestWatchType) then return end
+-- the quests in the log that Questie's zone filter would keep in the zone you're in: filed under it, or with work there
+local function QuestsHere()
+    local out = {}
     local zone = GetRealZoneText and GetRealZoneText()
-    if not zone or zone == "" then return end
+    if not zone or zone == "" then return out end
     local ok, zoneId = pcall(function() return QuestieLoader:ImportModule("QuestiePlayer"):GetCurrentZoneId() end)
     if not ok or zoneId == 0 then zoneId = nil end
     for _, q in ipairs(ReadQuestLog()) do
-        if q.questId and C_QuestLog.GetQuestWatchType(q.questId) == nil then
+        if q.questId then
             local here = q.zone == zone
             if not here and zoneId then
                 local ok2, r = pcall(QuestieWorkHere, q.questId, q.complete, zoneId)
                 here = ok2 and r
             end
-            if here then pcall(C_QuestLog.AddQuestWatch, q.questId) end
+            if here then out[#out + 1] = q end
         end
     end
+    return out
+end
+local function Watched(questId)
+    if not (C_QuestLog and C_QuestLog.GetQuestWatchType) then return true end
+    return C_QuestLog.GetQuestWatchType(questId) ~= nil
+end
+
+-- "Track every quest in the zone": works with or without Questie. Every quest of the zone you're in gets a watch
+-- (plus, with Questie, quests from other zones with work there). Quests it tracked are untracked again once you're
+-- in a zone they don't belong to; quests you tracked yourself are never touched.
+local function TrackZoneQuests()
+    if not (db and db.trackZoneQuests) then return end
+    if not (C_QuestLog and C_QuestLog.AddQuestWatch and C_QuestLog.GetQuestWatchType) then return end
+    local zone = GetRealZoneText and GetRealZoneText()
+    if not zone or zone == "" then return end   -- still loading
+    db.autoTracked = db.autoTracked or {}
+    local auto, here = db.autoTracked, {}
+    for _, q in ipairs(QuestsHere()) do
+        here[q.questId] = true
+        if not Watched(q.questId) then
+            pcall(C_QuestLog.AddQuestWatch, q.questId)
+            if Watched(q.questId) then auto[q.questId] = true end   -- the game caps how many can be watched
+        end
+    end
+    local inLog, log = {}, ReadQuestLog()
+    if #log == 0 then return end   -- the log can read empty while loading: don't forget anything then
+    for _, q in ipairs(log) do if q.questId then inLog[q.questId] = true end end
+    local focused = SuperTrackedId()
+    for id in pairs(auto) do
+        if not inLog[id] or not Watched(id) then
+            auto[id] = nil   -- handed in, abandoned, or untracked by you
+        elseif not here[id] and id ~= focused then   -- the focused quest stays tracked on the way to its zone
+            if C_QuestLog.RemoveQuestWatch then pcall(C_QuestLog.RemoveQuestWatch, id) end
+            auto[id] = nil
+        end
+    end
+end
+
+-- Questie's zone filter leaves its tracker empty in a zone with none of your tracked quests, like a capital city.
+-- There the filter is switched off, so every quest shows, and back on in the next zone that has one.
+-- "Show all quests in towns", on unless turned off in settings
+local function PauseInEmptyZones()
+    return db.pauseInTown ~= false
+end
+local function UpdateZonePause()
+    local p = QuestieProfile()
+    if not p then return end
+    if not QuestieZoneOnly() then db.zoneOnlyPaused = nil; return end
+    local any = not PauseInEmptyZones()   -- turned off: always filter, ending any pause
+    if not any then
+        for _, q in ipairs(QuestsHere()) do
+            if Watched(q.questId) then any = true; break end
+        end
+    end
+    if p.trackerShowOnlyCurrentZoneQuests ~= any then
+        p.trackerShowOnlyCurrentZoneQuests = any
+        db.zoneOnlyPaused = (not any) or nil
+        UpdateQuestieTracker()
+    end
+end
+
+local function UpdateZone()
+    pcall(TrackZoneQuests)
+    pcall(UpdateZonePause)
+end
+
+-- quest log updates come in bursts: look at the zone once they settle
+local zoneUpdateDue
+local function UpdateZoneSoon()
+    if zoneUpdateDue or not (QuestieZoneOnly() or db.trackZoneQuests) then return end
+    zoneUpdateDue = true
+    C_Timer.After(1, function() zoneUpdateDue = nil; UpdateZone() end)
 end
 
 local function SetQuestieZoneOnly(on)
     local p = QuestieProfile()
     if not p then return false end
     p.trackerShowOnlyCurrentZoneQuests = on and true or false
-    if on then pcall(TrackZoneQuests) end
-    pcall(function()   -- what Questie's own checkbox does after changing it
-        local T = QuestieLoader:ImportModule("QuestieTracker")
-        if T and T.Update then T:Update() end
-    end)
+    db.zoneOnlyPaused = nil
+    if on then UpdateZone() end
+    UpdateQuestieTracker()
     return true
 end
 
@@ -2183,9 +2257,11 @@ frame:SetScript("OnEvent", function(_, event, ...)
     elseif not db then
         return
     elseif event == "ZONE_CHANGED_NEW_AREA" then
-        pcall(TrackZoneQuests)
+        UpdateZone()
+    elseif event == "QUEST_WATCH_LIST_CHANGED" then
+        UpdateZoneSoon()
     elseif event == "PLAYER_ENTERING_WORLD" then
-        C_Timer.After(3, function() pcall(TrackZoneQuests) end)   -- once Questie has loaded its settings
+        C_Timer.After(3, UpdateZone)   -- once Questie has loaded its settings
         -- session totals survive /reload but start fresh on a new login
         local initial, reloading = ...
         if reloading and type(db.session) == "table" then
@@ -2209,6 +2285,7 @@ frame:SetScript("OnEvent", function(_, event, ...)
     elseif event == "PLAYER_LOGIN" or event == "QUEST_LOG_UPDATE" or event == "QUEST_ACCEPTED"
         or event == "UNIT_QUEST_LOG_CHANGED" then
         pcall(HookQuestie)
+        UpdateZoneSoon()   -- a quest picked up or handed in can fill or empty the zone
         local ok, err = pcall(ScanQuests)
         if not ok and not scanErrShown then scanErrShown = true; print_("Scan error: " .. tostring(err)) end
     elseif event == "PLAYER_TARGET_CHANGED" then
@@ -2289,6 +2366,7 @@ registering = "CHAT_MSG_SYSTEM"; Registered("CHAT_MSG_SYSTEM", pcall(frame.Regis
 registering = "CHAT_MSG_COMBAT_FACTION_CHANGE"; Registered("CHAT_MSG_COMBAT_FACTION_CHANGE", pcall(frame.RegisterEvent, frame, "CHAT_MSG_COMBAT_FACTION_CHANGE"))
 registering = "CHAT_MSG_MONEY"; Registered("CHAT_MSG_MONEY", pcall(frame.RegisterEvent, frame, "CHAT_MSG_MONEY"))
 registering = "ZONE_CHANGED_NEW_AREA"; Registered("ZONE_CHANGED_NEW_AREA", pcall(frame.RegisterEvent, frame, "ZONE_CHANGED_NEW_AREA"))
+pcall(frame.RegisterEvent, frame, "QUEST_WATCH_LIST_CHANGED")
 -- vendor, auction house, mail, bank and trade windows: where an item came from when no corpse was looted.
 -- Quietly skipped if this client lacks one of them.
 for e in pairs(WINDOWS) do pcall(frame.RegisterEvent, frame, e) end
@@ -2353,7 +2431,7 @@ local config
 OpenConfig = function()
     if config then config:SetShown(not config:IsShown()); return end
     config = CreateFrame("Frame", "QMTConfig", UIParent, BackdropTemplateMixin and "BackdropTemplate" or nil)
-    config:SetSize(300, 346)
+    config:SetSize(300, 374)
     config:SetPoint("CENTER")
     config:SetFrameStrata("DIALOG")
     config:SetMovable(true); config:EnableMouse(true); config:SetClampedToScreen(true)
@@ -2400,9 +2478,9 @@ OpenConfig = function()
             ui:SetBackdropBorderColor(0, 0, 0, math.min(1, v + 0.2))
         end)
 
-    local function Check(name, label, y, get, set)
+    local function Check(name, label, y, get, set, x)
         local cb = CreateFrame("CheckButton", "QMTConfig" .. name, config, "UICheckButtonTemplate")
-        cb:SetPoint("TOPLEFT", 14, y); cb:SetSize(26, 26)
+        cb:SetPoint("TOPLEFT", x or 14, y); cb:SetSize(26, 26)
         local text = cb.Text or _G[cb:GetName() .. "Text"]
         if type(text) ~= "table" then text = nil end
         if text then text:SetText(label); text:SetFontObject("GameFontHighlight") end
@@ -2415,8 +2493,8 @@ OpenConfig = function()
     Check("Chat", "Show chat messages", -168, function() return not db.quiet end, function(v) db.quiet = not v end)
     Check("Minimap", "Show minimap button", -196, function() return not db.hideMinimap end,
         function(v) db.hideMinimap = not v; if UpdateMinimapButton then UpdateMinimapButton() end end)
-    -- Questie settings: always listed, greyed out without Questie. "Track every quest" only works with "this zone only".
-    local zoneCb, trackCb
+    -- Questie settings: always listed, greyed out without Questie. "Track every quest" works either way.
+    local zoneCb, pauseCb, trackCb
     local function UpdateQuestieChecks()
         local has = QuestieProfile() ~= nil
         local function SetUsable(cb, on)
@@ -2428,17 +2506,19 @@ OpenConfig = function()
             end
         end
         zoneCb:SetChecked(has and QuestieZoneOnly())
+        pauseCb:SetChecked(PauseInEmptyZones())
         trackCb:SetChecked(db.trackZoneQuests and true or false)
         SetUsable(zoneCb, has)
-        SetUsable(trackCb, has and QuestieZoneOnly())
+        SetUsable(pauseCb, has and QuestieZoneOnly())
+        SetUsable(trackCb, true)
     end
-    local function Tip(cb, title, body)
+    local function Tip(cb, title, body, worksWithout)
         if cb.SetMotionScriptsWhileDisabled then cb:SetMotionScriptsWhileDisabled(true) end   -- tooltip even when greyed
         cb:SetScript("OnEnter", function(self)
             GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
             GameTooltip:AddLine(title)
             GameTooltip:AddLine(body, 1, 1, 1, true)
-            if not QuestieProfile() then GameTooltip:AddLine("Needs Questie.", 1, 0.3, 0.3) end
+            if not worksWithout and not QuestieProfile() then GameTooltip:AddLine("Needs Questie.", 1, 0.3, 0.3) end
             GameTooltip:Show()
         end)
         cb:SetScript("OnLeave", function() GameTooltip:Hide() end)
@@ -2448,12 +2528,18 @@ OpenConfig = function()
     Tip(zoneCb, "Only Show Quests In Current Zone",
         "Questie's own tracker setting. Its tracker lists only the tracked quests of the zone you're in; the others "
         .. "stay tracked and on the map. This window then shows one of this zone's quests when nothing else is going on.")
-    trackCb = Check("ZoneTrack", "Track every quest in the zone", -252, function() return db.trackZoneQuests end,
-        function(v) db.trackZoneQuests = v; if v then pcall(TrackZoneQuests) end end)
+    pauseCb = Check("ZonePause", "Show all quests in towns", -252, PauseInEmptyZones,
+        function(v) db.pauseInTown = v; UpdateZone() end, 34)
+    Tip(pauseCb, "Show all quests in towns",
+        "In a zone with none of your tracked quests, like a city, \"this zone only\" would leave Questie's tracker "
+        .. "empty. With this on it lists every quest there instead, and goes back to this zone only in the next zone "
+        .. "that has one.")
+    trackCb = Check("ZoneTrack", "Track every quest in the zone", -280, function() return db.trackZoneQuests end,
+        function(v) db.trackZoneQuests = v; if v then UpdateZone() end end)
     Tip(trackCb, "Track every quest in the zone",
-        "Works with \"this zone only\", where quests you haven't tracked stay hidden. This tracks every quest of the "
-        .. "zone you enter, so they all show, plus quests from other zones with an open objective or their hand-in "
-        .. "there. Other quests are left as they are.")
+        "Tracks every quest of the zone you enter, and untracks them again when you leave. Quests you tracked "
+        .. "yourself, and the quest you have focused, stay as they are. With Questie it also tracks quests from other zones with an open objective "
+        .. "or their hand-in there.", true)
     zoneCb:SetScript("OnShow", UpdateQuestieChecks)   -- Questie's setting may have changed in its own options
     UpdateQuestieChecks()
 
@@ -2560,6 +2646,7 @@ SlashCmdList["QMT"] = function(input)
         local on = not QuestieZoneOnly()
         if SetQuestieZoneOnly(on) then
             print_("Questie tracker: " .. (on and "only quests in your current zone." or "quests from every zone."))
+            if on and db.zoneOnlyPaused then print_("None of your tracked quests are here, so all of them show until you reach a zone with one.") end
             Refresh()
         else
             print_("Needs Questie.")

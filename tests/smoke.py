@@ -250,6 +250,7 @@ C_QuestLog.GetNumQuestLogEntries=function() return #entries end
 C_QuestLog.GetInfo=function(i) return entries[i] end
 C_QuestLog.GetQuestWatchType=function(id) return watched[id] and 0 or nil end
 C_QuestLog.AddQuestWatch=function(id) watched[id]=true end
+C_QuestLog.RemoveQuestWatch=function(id) watched[id]=nil end
 SlashCmdList.QMT("zone")
 check("/qmt zone turns it on", Questie.db.profile.trackerShowOnlyCurrentZoneQuests == true and sawLine("only quests in your current zone"))
 ev(f,"ZONE_CHANGED_NEW_AREA")
@@ -260,6 +261,47 @@ check("another zone's quest with open work here is tracked", watched[73])
 check("one whose work here is done is not", not watched[74])
 GetRealZoneText=function() return "Badlands" end; ev(f,"ZONE_CHANGED_NEW_AREA")
 check("entering another zone tracks its quests", watched[72])
+check("leaving a zone untracks the quests it tracked", not watched[70] and not watched[73])
+check("a quest you tracked yourself stays tracked", watched[71])
+print("== the focused quest stays tracked on the way to its zone")
+C_SuperTrack={GetSuperTrackedQuestID=function() return 72 end}
+GetRealZoneText=function() return "Feralas" end; ev(f,"ZONE_CHANGED_NEW_AREA")
+check("the focused quest isn't untracked when you leave its zone", watched[72])
+C_SuperTrack=nil
+GetRealZoneText=function() return "Badlands" end; ev(f,"ZONE_CHANGED_NEW_AREA")
+GetRealZoneText=function() return "Feralas" end; ev(f,"ZONE_CHANGED_NEW_AREA")
+check("once it isn't focused it's untracked as usual", not watched[72])
+GetRealZoneText=function() return "Badlands" end; ev(f,"ZONE_CHANGED_NEW_AREA")
+print("== tracking the zone's quests without Questie")
+local savedQuestie, savedLoader = Questie, QuestieLoader
+Questie, QuestieLoader = nil, nil
+GetRealZoneText=function() return "Feralas" end; ev(f,"ZONE_CHANGED_NEW_AREA")
+check("without Questie the zone's quests are tracked", watched[70] and not watched[72])
+check("without Questie's data a quest filed elsewhere is left alone", not watched[73])
+Questie, QuestieLoader = savedQuestie, savedLoader
+GetRealZoneText=function() return "Badlands" end; ev(f,"ZONE_CHANGED_NEW_AREA")
+print("== in a zone with none of your quests, like a city, Questie shows them all")
+local qp = Questie.db.profile
+GetRealZoneText=function() return "Orgrimmar" end; ev(f,"ZONE_CHANGED_NEW_AREA")
+check("a zone without quests shows them all", qp.trackerShowOnlyCurrentZoneQuests == false and QuestMobTrackerDB.zoneOnlyPaused)
+GetRealZoneText=function() return "Feralas" end; ev(f,"ZONE_CHANGED_NEW_AREA")
+check("the next zone with quests filters again", qp.trackerShowOnlyCurrentZoneQuests == true and not QuestMobTrackerDB.zoneOnlyPaused)
+GetRealZoneText=function() return "Orgrimmar" end; ev(f,"ZONE_CHANGED_NEW_AREA")
+table.insert(entries,{title="Orgrimmar",isHeader=true}); table.insert(entries,{title="Hidden Enemies",questID=75})
+ev(f,"QUEST_LOG_UPDATE"); flush()
+check("picking up a quest in the city filters again", qp.trackerShowOnlyCurrentZoneQuests == true and watched[75])
+table.remove(entries); table.remove(entries); watched[75]=nil
+ev(f,"QUEST_LOG_UPDATE"); flush()
+check("handing it in shows them all again", qp.trackerShowOnlyCurrentZoneQuests == false)
+QuestMobTrackerDB.pauseInTown = false; ev(f,"ZONE_CHANGED_NEW_AREA")
+check("with 'show all quests in towns' off, the city filters too", qp.trackerShowOnlyCurrentZoneQuests == true and not QuestMobTrackerDB.zoneOnlyPaused)
+QuestMobTrackerDB.pauseInTown = true; ev(f,"ZONE_CHANGED_NEW_AREA")
+check("and back on, the city shows them all", qp.trackerShowOnlyCurrentZoneQuests == false)
+SlashCmdList.QMT("zone")
+check("/qmt zone turns it off while paused", qp.trackerShowOnlyCurrentZoneQuests == false and not QuestMobTrackerDB.zoneOnlyPaused)
+SlashCmdList.QMT("zone")
+check("turning it on in the city says why all quests show", sawLine("None of your tracked quests are here"))
+GetRealZoneText=function() return "Badlands" end; ev(f,"ZONE_CHANGED_NEW_AREA")
 SlashCmdList.QMT("zone")
 check("/qmt zone turns it off again", Questie.db.profile.trackerShowOnlyCurrentZoneQuests == false)
 Questie.db.profile.trackerShowOnlyCurrentZoneQuests = true

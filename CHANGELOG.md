@@ -2,6 +2,11 @@
 
 Versions follow [Semantic Versioning](https://semver.org): MAJOR.MINOR.PATCH.
 
+## 0.4.45
+
+- With Questie's "this zone only" on, a zone with none of your tracked quests, like a city, lists all of them instead of nothing. The filter comes back in the next zone that has one. "Show all quests in towns" in settings turns this off.
+- "Track every quest in the zone" works without Questie and without "this zone only". It untracks the quests it tracked when you leave their zone, but never a quest you tracked yourself or the one you have focused.
+
 ## 0.4.44
 
 - A quest focused in the game's tracker stays on show, even while you kill or loot for other quests.
