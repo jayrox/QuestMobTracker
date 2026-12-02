@@ -60,6 +60,8 @@ C_QuestLog={
  GetQuestObjectives=function() return {{type="item",text="0/4 Buzzard Feather"}} end}
 QuestieLoader={ImportModule=function(self,m)
   if m=="ZoneDB" then return {GetAreaIdByUiMapId=function(self,map) return map==1 and 357 or 33 end} end
+  if m=="QuestiePlayer" then return {GetCurrentZoneId=function() return GetRealZoneText()=="Feralas" and 357 or 3 end} end
+  if m=="ActiveQuests" then return {Get=function(id) return activeQuests and activeQuests[id] end} end
   if m~="QuestieDB" then return nil end
   return {QueryQuestSingle=function(id,k) if id==50 then return {[3]={{200},{201}}} elseif id==60 then return {[3]={{400}}} end return {[3]={{100}}} end,
           QueryItemSingle=function(id,k)
@@ -134,6 +136,13 @@ for _, g in ipairs({"Creature-0-1-1-1-111-0000C", "Creature-0-1-1-1-111-0000D"})
   ev(f,"LOOT_CLOSED"); t0=t0+5
 end
 check("each corpse counts its own drop", a.drops == dropsBefore + 2 and a.items == 3)
+
+print("== ore mined from a vein right after a kill is not that mob's loot")
+slots={{g="GameObject-0-1-1-1-999-00011",link="|cffffffff|Hitem:500::::::::|h[Mithril Ore]|h|r"}}
+ev(f,"LOOT_READY"); ev(f,"LOOT_OPENED")
+ev(f,"CHAT_MSG_LOOT","You receive loot: |cffffffff|Hitem:500::::::::|h[Mithril Ore]|h|r.")
+ev(f,"LOOT_CLOSED")
+check("mined ore is not credited to the last mob", not (a.loot and a.loot["Mithril Ore"]))
 
 print("== a lastActive saved before a PC restart is cleared on a fresh login")
 s.lastActive = 1e9
@@ -210,6 +219,36 @@ check("a crafted item counts as crafted", c and c.items==1 and ki.other.Crafted)
 check("items taken from the mail count for the mailbox", mb and mb.items==5)
 check("a stack's loot line counts the whole stack", mb and mb.drops==2 and mb.loot["Thick Leather"].count==5)
 check("no unknown source", not ki.mobs["Unknown source"])
+
+print("== /qmt zone switches Questie's 'Only Show Quests In Current Zone'")
+SlashCmdList.QMT("zone")
+check("without Questie's settings it says so", sawLine("Needs Questie."))
+Questie.db={profile={trackerShowOnlyCurrentZoneQuests=false}}
+function GetRealZoneText() return "Feralas" end
+local entries={{title="Feralas",isHeader=true},{title="Woodpaw",questID=70},{title="Ogres",questID=71},
+               {title="Badlands",isHeader=true},{title="Reagent Run",questID=72},
+               {title="Thousand Needles",isHeader=true},{title="Mobs in Feralas",questID=73},{title="Done in Feralas",questID=74}}
+-- 73: filed elsewhere, but an open objective's mobs are in Feralas (357); 74: its Feralas objective is finished
+activeQuests={[73]={quest={zoneOrSort=400,Objectives={{Completed=false,spawnList={{Spawns={[357]={{1,1}}}}}}}}},
+              [74]={quest={zoneOrSort=400,Objectives={{Completed=true,spawnList={{Spawns={[357]={{1,1}}}}}}}}}}
+local watched={[71]=true}
+C_QuestLog.GetNumQuestLogEntries=function() return #entries end
+C_QuestLog.GetInfo=function(i) return entries[i] end
+C_QuestLog.GetQuestWatchType=function(id) return watched[id] and 0 or nil end
+C_QuestLog.AddQuestWatch=function(id) watched[id]=true end
+SlashCmdList.QMT("zone")
+check("/qmt zone turns it on", Questie.db.profile.trackerShowOnlyCurrentZoneQuests == true and sawLine("only quests in your current zone"))
+ev(f,"ZONE_CHANGED_NEW_AREA")
+check("quests aren't tracked unless that option is on", not watched[70])
+QuestMobTrackerDB.trackZoneQuests = true; ev(f,"ZONE_CHANGED_NEW_AREA")
+check("this zone's quests get tracked, other zones' are left alone", watched[70] and watched[71] and not watched[72])
+check("another zone's quest with open work here is tracked", watched[73])
+check("one whose work here is done is not", not watched[74])
+GetRealZoneText=function() return "Badlands" end; ev(f,"ZONE_CHANGED_NEW_AREA")
+check("entering another zone tracks its quests", watched[72])
+SlashCmdList.QMT("zone")
+check("/qmt zone turns it off again", Questie.db.profile.trackerShowOnlyCurrentZoneQuests == false)
+Questie.db.profile.trackerShowOnlyCurrentZoneQuests = true
 
 UISpecialFrames={}; StaticPopupDialogs={}
 SlashCmdList.QMT("config"); SlashCmdList.QMT("config"); SlashCmdList.QMT("config")

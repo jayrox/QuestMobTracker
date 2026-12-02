@@ -2,6 +2,12 @@
 
 Versions follow [Semantic Versioning](https://semver.org): MAJOR.MINOR.PATCH.
 
+## 0.4.42
+
+- New setting "Questie tracker: this zone only", also `/qmt zone`: switches Questie's "Only Show Quests In Current Zone". While it's on, this window shows one of the zone's quests when nothing else is going on.
+- New setting "Track every quest in the zone" (off by default): tracks every quest of the zone you enter, plus quests from other zones with an open objective or their hand-in there, so Questie's zone filter shows them all.
+- Fixed: ore, herbs and other items looted from a world object could be credited to the last mob you killed. They're now named from Questie's object data, when it has them.
+
 ## 0.4.41
 
 - Quest items you buy, craft, or take from the mailbox, bank or a trade are credited to Vendor, Auction House, Crafted, Mailbox, Bank or Trade instead of "Unknown source". The card reads "Latest item" for these.

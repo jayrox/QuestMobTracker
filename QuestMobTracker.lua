@@ -655,6 +655,7 @@ local function ScanQuests()
             end
             s.objectives = objs
             s.questId = q.questId
+            s.zone = q.zone   -- the quest log header it's filed under
             s.otherText = #other > 0 and table.concat(other, "\n") or nil
             s.destination = QuestDestination(q.questId)   -- shown for quests with only text objectives, and once any quest is complete
             UpdateQuestTimer(q.questId, title)
@@ -1209,6 +1210,87 @@ local function SuperTrackedId()
     if GetSuperTrackedQuestID then return GetSuperTrackedQuestID() end
 end
 
+-- Questie's tracker setting "Only Show Quests In Current Zone": read, and switched from our settings or /qmt zone.
+local function QuestieProfile()
+    return Questie and type(Questie.db) == "table" and type(Questie.db.profile) == "table" and Questie.db.profile or nil
+end
+local function QuestieZoneOnly()
+    local p = QuestieProfile()
+    return p and p.trackerShowOnlyCurrentZoneQuests and true or false
+end
+-- Questie's zone filter only hides other zones' quests: an untracked quest of this zone stays hidden. So while it's
+-- on, every quest filed under the zone you're in gets a watch; Questie's tracker follows the game's watches.
+-- Other zones' quests are left alone (Questie hides them anyway). Off unless turned on in settings.
+-- Questie's own rule for its "current zone" filter: a quest filed under another zone still belongs here when one of
+-- its open objectives is here, or, once complete, its hand-in. False when Questie doesn't know the quest.
+local function QuestieWorkHere(questId, complete, zoneId)
+    local AQ = QuestieLoader:ImportModule("ActiveQuests")
+    local a = AQ and AQ.Get and AQ.Get(questId)
+    local quest = a and a.quest
+    if type(quest) ~= "table" then return false end
+    if quest.zoneOrSort == zoneId then return true end
+    local function SpawnsHere(list)
+        for _, sp in pairs(list or {}) do
+            if type(sp) == "table" and sp.Spawns and sp.Spawns[zoneId] then return true end
+        end
+    end
+    if complete then
+        local DB = QuestieLoader:ImportModule("QuestieDB")
+        local fin = quest.Finisher or {}
+        for _, kind in ipairs({ { fin.NPC, DB and DB.GetNPC }, { fin.GameObject, DB and DB.GetObject } }) do
+            for _, id in ipairs(kind[1] or {}) do
+                local e = kind[2] and kind[2](DB, id)
+                if e and e.spawns and e.spawns[zoneId] then return true end
+            end
+        end
+    else
+        for _, o in pairs(quest.Objectives or {}) do
+            if not o.Completed and SpawnsHere(o.spawnList) then return true end
+        end
+        for _, o in pairs(quest.SpecialObjectives or {}) do
+            if not o.Completed and SpawnsHere(o.spawnList) then return true end
+        end
+    end
+    return false
+end
+
+local function TrackZoneQuests()
+    if not (db and db.trackZoneQuests) or not QuestieZoneOnly() then return end
+    if not (C_QuestLog and C_QuestLog.AddQuestWatch and C_QuestLog.GetQuestWatchType) then return end
+    local zone = GetRealZoneText and GetRealZoneText()
+    if not zone or zone == "" then return end
+    local ok, zoneId = pcall(function() return QuestieLoader:ImportModule("QuestiePlayer"):GetCurrentZoneId() end)
+    if not ok or zoneId == 0 then zoneId = nil end
+    for _, q in ipairs(ReadQuestLog()) do
+        if q.questId and C_QuestLog.GetQuestWatchType(q.questId) == nil then
+            local here = q.zone == zone
+            if not here and zoneId then
+                local ok2, r = pcall(QuestieWorkHere, q.questId, q.complete, zoneId)
+                here = ok2 and r
+            end
+            if here then pcall(C_QuestLog.AddQuestWatch, q.questId) end
+        end
+    end
+end
+
+local function SetQuestieZoneOnly(on)
+    local p = QuestieProfile()
+    if not p then return false end
+    p.trackerShowOnlyCurrentZoneQuests = on and true or false
+    if on then pcall(TrackZoneQuests) end
+    pcall(function()   -- what Questie's own checkbox does after changing it
+        local T = QuestieLoader:ImportModule("QuestieTracker")
+        if T and T.Update then T:Update() end
+    end)
+    return true
+end
+
+-- With Questie's tracker on current zone only, a quest filed under the zone you're in (its quest log header)
+local function InCurrentZone(s)
+    local zone = GetRealZoneText and GetRealZoneText()
+    return zone and zone ~= "" and s.zone == zone
+end
+
 -- Which quest are we "currently working on"?
 --   1. /qmt focus <name> override
 --   2. the quest focused in the game's tracker, until another quest sees activity
@@ -1264,6 +1346,15 @@ local function PickQuest(list)
     if best and now - best.lastActive < 300 then return best end
     if st and st ~= 0 then
         for _, s in ipairs(list) do if s.questId == st then return s end end
+    end
+    -- nothing going on: with Questie showing only this zone's quests, show one of those too
+    if QuestieZoneOnly() then
+        local here
+        for _, s in ipairs(list) do
+            if InCurrentZone(s) and (not here or (s.lastActive or 0) > (here.lastActive or 0)
+                or ((s.lastActive or 0) == (here.lastActive or 0) and s.title < here.title)) then here = s end
+        end
+        if here then return here end
     end
     if best then return best end
     table.sort(list, function(a, b) return a.title < b.title end)
@@ -1657,9 +1748,20 @@ end
 
 -- Name of a creature from its GUID: what we saw on a target / nameplate / mouseover, else Questie's NPC name
 -- (the NPC id is inside the GUID). Lets us name corpses we never targeted, e.g. ones killed by area damage.
+-- A loot source's name from its GUID: a creature, or a world object (ore vein, herb, chest), which also returns true.
 local function NameForGuid(guid)
     if not guid then return nil end
     if guidNames[guid] then return guidNames[guid] end
+    local objId = tonumber(guid:match("^GameObject%-%d+%-%d+%-%d+%-%d+%-(%d+)"))
+    if objId then
+        if IsBobber(guid) or not (QuestieLoader and QuestieLoader.ImportModule) then return nil end
+        local ok, name = pcall(function()
+            local DB = QuestieLoader:ImportModule("QuestieDB")
+            return DB and DB.QueryObjectSingle and DB.QueryObjectSingle(objId, "name")
+        end)
+        if ok and type(name) == "string" and name ~= "" then return name, true end
+        return nil
+    end
     local npcId = tonumber(guid:match("^Creature%-%d+%-%d+%-%d+%-%d+%-(%d+)"))
     if npcId and QuestieLoader and QuestieLoader.ImportModule then
         local ok, name = pcall(function()
@@ -1739,8 +1841,8 @@ local function OnLootOpened()
     lastLoot.token = lastLoot.token + 1
     Dbg("loot opened"); Dbg("last loot guid", tostring(guid))
     lastLoot.guid = guid
-    lastLoot.isObject = false
-    local name = NameForGuid(guid)
+    local name, isObj = NameForGuid(guid)
+    lastLoot.isObject = isObj and true or false
     if not name then
         local obj = WorldObjectName()
         if obj then name = obj; lastLoot.isObject = true end
@@ -1801,9 +1903,12 @@ local function OnChatLoot(msg)
             -- the loot window told us which corpse held this item: trust that over "the last mob" guesses
             local entry = TakePending(itemName)
             if entry then
-                local pname = NameForGuid(entry.guid)
-                if pname then src, isObj, lootGuid = pname, false, entry.guid end
+                local pname, pobj = NameForGuid(entry.guid)
+                if pname then src, isObj, lootGuid = pname, pobj and true or false, entry.guid end
             end
+            -- looted from a world object (ore vein, herb, chest): never the last mob you killed
+            local srcGuid = (entry and entry.guid) or lastLoot.guid
+            local fromObject = type(srcGuid) == "string" and srcGuid:find("^GameObject") ~= nil
             local fishing = IsBobber(entry and entry.guid or lootGuid)
             if fishing then lootGuid = entry and entry.guid or lootGuid end
             recentChatItem[itemName] = GetTime()
@@ -1821,7 +1926,8 @@ local function OnChatLoot(msg)
                     src, isObj = lastObject.name, true
                 end
             end
-            src = src or (lastSource and GetTime() - lastSource.at < 90 and lastSource.name) or "Unknown source"
+            if not src and fromObject then isObj = true end
+            src = src or (not fromObject and lastSource and GetTime() - lastSource.at < 90 and lastSource.name) or "Unknown source"
             local family = ItemFamily(itemName)
             for _, s in ipairs(ActiveSessions()) do
                 local matched = false
@@ -2087,7 +2193,10 @@ frame:SetScript("OnEvent", function(_, event, ...)
         pcall(UpdateMinimapButton)
     elseif not db then
         return
+    elseif event == "ZONE_CHANGED_NEW_AREA" then
+        pcall(TrackZoneQuests)
     elseif event == "PLAYER_ENTERING_WORLD" then
+        C_Timer.After(3, function() pcall(TrackZoneQuests) end)   -- once Questie has loaded its settings
         -- session totals survive /reload but start fresh on a new login
         local initial, reloading = ...
         if reloading and type(db.session) == "table" then
@@ -2190,6 +2299,7 @@ registering = "QUEST_TURNED_IN"; Registered("QUEST_TURNED_IN", pcall(frame.Regis
 registering = "CHAT_MSG_SYSTEM"; Registered("CHAT_MSG_SYSTEM", pcall(frame.RegisterEvent, frame, "CHAT_MSG_SYSTEM"))
 registering = "CHAT_MSG_COMBAT_FACTION_CHANGE"; Registered("CHAT_MSG_COMBAT_FACTION_CHANGE", pcall(frame.RegisterEvent, frame, "CHAT_MSG_COMBAT_FACTION_CHANGE"))
 registering = "CHAT_MSG_MONEY"; Registered("CHAT_MSG_MONEY", pcall(frame.RegisterEvent, frame, "CHAT_MSG_MONEY"))
+registering = "ZONE_CHANGED_NEW_AREA"; Registered("ZONE_CHANGED_NEW_AREA", pcall(frame.RegisterEvent, frame, "ZONE_CHANGED_NEW_AREA"))
 -- vendor, auction house, mail, bank and trade windows: where an item came from when no corpse was looted.
 -- Quietly skipped if this client lacks one of them.
 for e in pairs(WINDOWS) do pcall(frame.RegisterEvent, frame, e) end
@@ -2254,7 +2364,7 @@ local config
 OpenConfig = function()
     if config then config:SetShown(not config:IsShown()); return end
     config = CreateFrame("Frame", "QMTConfig", UIParent, BackdropTemplateMixin and "BackdropTemplate" or nil)
-    config:SetSize(300, 290)
+    config:SetSize(300, 346)
     config:SetPoint("CENTER")
     config:SetFrameStrata("DIALOG")
     config:SetMovable(true); config:EnableMouse(true); config:SetClampedToScreen(true)
@@ -2309,11 +2419,37 @@ OpenConfig = function()
         if text then text:SetText(label); text:SetFontObject("GameFontHighlight") end
         cb:SetChecked(get())
         cb:SetScript("OnClick", function(self) set(self:GetChecked() and true or false) end)
+        cb:SetScript("OnShow", function(self) self:SetChecked(get()) end)   -- it may have changed elsewhere
+        return cb
     end
     Check("Lock", "Lock window position", -140, function() return db.locked end, function(v) db.locked = v end)
     Check("Chat", "Show chat messages", -168, function() return not db.quiet end, function(v) db.quiet = not v end)
     Check("Minimap", "Show minimap button", -196, function() return not db.hideMinimap end,
         function(v) db.hideMinimap = not v; if UpdateMinimapButton then UpdateMinimapButton() end end)
+    if QuestieProfile() then
+        local cb = Check("Zone", "Questie tracker: this zone only", -224, QuestieZoneOnly,
+            function(v) SetQuestieZoneOnly(v); Refresh() end)
+        cb:SetScript("OnEnter", function(self)
+            GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+            GameTooltip:AddLine("Only Show Quests In Current Zone")
+            GameTooltip:AddLine("Questie's own tracker setting. Its tracker lists only the tracked quests of the zone "
+                .. "you're in; the others stay tracked and on the map. This window then shows one of this zone's "
+                .. "quests when nothing else is going on.", 1, 1, 1, true)
+            GameTooltip:Show()
+        end)
+        cb:SetScript("OnLeave", function() GameTooltip:Hide() end)
+        local track = Check("ZoneTrack", "Track every quest in the zone", -252, function() return db.trackZoneQuests end,
+            function(v) db.trackZoneQuests = v; if v then pcall(TrackZoneQuests) end end)
+        track:SetScript("OnEnter", function(self)
+            GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+            GameTooltip:AddLine("Track every quest in the zone")
+            GameTooltip:AddLine("With \"this zone only\" on, quests you haven't tracked stay hidden. This tracks every "
+                .. "quest of the zone you enter, so they all show, plus quests from other zones with an open objective "
+                .. "or their hand-in there. Other quests are left as they are.", 1, 1, 1, true)
+            GameTooltip:Show()
+        end)
+        track:SetScript("OnLeave", function() GameTooltip:Hide() end)
+    end
 
     local reset = CreateFrame("Button", nil, config, "UIPanelButtonTemplate")
     reset:SetSize(150, 24); reset:SetPoint("BOTTOMLEFT", 18, 16)
@@ -2414,6 +2550,14 @@ SlashCmdList["QMT"] = function(input)
     local cmd = (input or ""):match("^(%S*)"):lower()
     if cmd == "reset" then
         ResetSessions()
+    elseif cmd == "zone" then
+        local on = not QuestieZoneOnly()
+        if SetQuestieZoneOnly(on) then
+            print_("Questie tracker: " .. (on and "only quests in your current zone." or "quests from every zone."))
+            Refresh()
+        else
+            print_("Needs Questie.")
+        end
     elseif cmd == "config" or cmd == "settings" or cmd == "options" then
         local ok, err = pcall(OpenConfig)
         if not ok then print_("Could not open settings: " .. tostring(err)) end
