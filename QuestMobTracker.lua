@@ -2426,30 +2426,47 @@ OpenConfig = function()
     Check("Chat", "Show chat messages", -168, function() return not db.quiet end, function(v) db.quiet = not v end)
     Check("Minimap", "Show minimap button", -196, function() return not db.hideMinimap end,
         function(v) db.hideMinimap = not v; if UpdateMinimapButton then UpdateMinimapButton() end end)
-    if QuestieProfile() then
-        local cb = Check("Zone", "Questie tracker: this zone only", -224, QuestieZoneOnly,
-            function(v) SetQuestieZoneOnly(v); Refresh() end)
+    -- Questie settings: always listed, greyed out without Questie. "Track every quest" only works with "this zone only".
+    local zoneCb, trackCb
+    local function UpdateQuestieChecks()
+        local has = QuestieProfile() ~= nil
+        local function SetUsable(cb, on)
+            if on then cb:Enable() else cb:Disable() end
+            local text = cb.Text or _G[cb:GetName() .. "Text"]
+            if type(text) == "table" then
+                local c = on and 1 or 0.5
+                text:SetTextColor(c, c, c)
+            end
+        end
+        zoneCb:SetChecked(has and QuestieZoneOnly())
+        trackCb:SetChecked(db.trackZoneQuests and true or false)
+        SetUsable(zoneCb, has)
+        SetUsable(trackCb, has and QuestieZoneOnly())
+    end
+    local function Tip(cb, title, body)
+        if cb.SetMotionScriptsWhileDisabled then cb:SetMotionScriptsWhileDisabled(true) end   -- tooltip even when greyed
         cb:SetScript("OnEnter", function(self)
             GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
-            GameTooltip:AddLine("Only Show Quests In Current Zone")
-            GameTooltip:AddLine("Questie's own tracker setting. Its tracker lists only the tracked quests of the zone "
-                .. "you're in; the others stay tracked and on the map. This window then shows one of this zone's "
-                .. "quests when nothing else is going on.", 1, 1, 1, true)
+            GameTooltip:AddLine(title)
+            GameTooltip:AddLine(body, 1, 1, 1, true)
+            if not QuestieProfile() then GameTooltip:AddLine("Needs Questie.", 1, 0.3, 0.3) end
             GameTooltip:Show()
         end)
         cb:SetScript("OnLeave", function() GameTooltip:Hide() end)
-        local track = Check("ZoneTrack", "Track every quest in the zone", -252, function() return db.trackZoneQuests end,
-            function(v) db.trackZoneQuests = v; if v then pcall(TrackZoneQuests) end end)
-        track:SetScript("OnEnter", function(self)
-            GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
-            GameTooltip:AddLine("Track every quest in the zone")
-            GameTooltip:AddLine("With \"this zone only\" on, quests you haven't tracked stay hidden. This tracks every "
-                .. "quest of the zone you enter, so they all show, plus quests from other zones with an open objective "
-                .. "or their hand-in there. Other quests are left as they are.", 1, 1, 1, true)
-            GameTooltip:Show()
-        end)
-        track:SetScript("OnLeave", function() GameTooltip:Hide() end)
     end
+    zoneCb = Check("Zone", "Questie tracker: this zone only", -224, QuestieZoneOnly,
+        function(v) SetQuestieZoneOnly(v); UpdateQuestieChecks(); Refresh() end)
+    Tip(zoneCb, "Only Show Quests In Current Zone",
+        "Questie's own tracker setting. Its tracker lists only the tracked quests of the zone you're in; the others "
+        .. "stay tracked and on the map. This window then shows one of this zone's quests when nothing else is going on.")
+    trackCb = Check("ZoneTrack", "Track every quest in the zone", -252, function() return db.trackZoneQuests end,
+        function(v) db.trackZoneQuests = v; if v then pcall(TrackZoneQuests) end end)
+    Tip(trackCb, "Track every quest in the zone",
+        "Works with \"this zone only\", where quests you haven't tracked stay hidden. This tracks every quest of the "
+        .. "zone you enter, so they all show, plus quests from other zones with an open objective or their hand-in "
+        .. "there. Other quests are left as they are.")
+    zoneCb:SetScript("OnShow", UpdateQuestieChecks)   -- Questie's setting may have changed in its own options
+    UpdateQuestieChecks()
 
     local reset = CreateFrame("Button", nil, config, "UIPanelButtonTemplate")
     reset:SetSize(150, 24); reset:SetPoint("BOTTOMLEFT", 18, 16)

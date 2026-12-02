@@ -2,6 +2,10 @@
 
 Versions follow [Semantic Versioning](https://semver.org): MAJOR.MINOR.PATCH.
 
+## 0.4.43
+
+- The Questie settings are always listed, greyed out with "Needs Questie" when it isn't installed. "Track every quest in the zone" is greyed out while "this zone only" is off.
+
 ## 0.4.42
 
 - New setting "Questie tracker: this zone only", also `/qmt zone`: switches Questie's "Only Show Quests In Current Zone". While it's on, this window shows one of the zone's quests when nothing else is going on.
