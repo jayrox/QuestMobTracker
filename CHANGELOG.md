@@ -2,6 +2,12 @@
 
 Versions follow [Semantic Versioning](https://semver.org): MAJOR.MINOR.PATCH.
 
+## 0.4.46
+
+- "Track every quest in the zone" untracks the last zone's quests before tracking the new zone's, so they don't run into the game's limit on tracked quests.
+- When that limit is still reached, it makes room by untracking the lowest-level quests from other zones, only as many as needed, and says which in chat. The focused quest is never untracked. It no longer keeps trying once the list is full, so the "You can't track any more quests" error shows at most once.
+- `/qmt zonedebug` lists what zone tracking sees for the zone you're in.
+
 ## 0.4.45
 
 - With Questie's "this zone only" on, a zone with none of your tracked quests, like a city, lists all of them instead of nothing. The filter comes back in the next zone that has one. "Show all quests in towns" in settings turns this off.

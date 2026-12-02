@@ -272,6 +272,33 @@ GetRealZoneText=function() return "Badlands" end; ev(f,"ZONE_CHANGED_NEW_AREA")
 GetRealZoneText=function() return "Feralas" end; ev(f,"ZONE_CHANGED_NEW_AREA")
 check("once it isn't focused it's untracked as usual", not watched[72])
 GetRealZoneText=function() return "Badlands" end; ev(f,"ZONE_CHANGED_NEW_AREA")
+print("== the game's limit on tracked quests")
+local cap, tries = 3, 0
+local function nWatched() local n=0; for _ in pairs(watched) do n=n+1 end return n end
+C_QuestLog.GetNumQuestWatches=nWatched
+C_QuestLog.AddQuestWatch=function(id) tries=tries+1; if nWatched() < cap then watched[id]=true end end
+GetRealZoneText=function() return "Feralas" end; ev(f,"ZONE_CHANGED_NEW_AREA")
+check("the last zone's quests are untracked before this zone's are added", watched[70] and watched[73] and not watched[72])
+GetRealZoneText=function() return "Badlands" end; ev(f,"ZONE_CHANGED_NEW_AREA")
+-- other zones' quests tracked by hand fill the list: Reagent Run (level 40) and Done in Feralas (level 30)
+entries[5].level=40; entries[8].level=30
+QuestMobTrackerDB.autoTracked[72]=nil; watched[74]=true; cap=4
+GetRealZoneText=function() return "Feralas" end; ev(f,"ZONE_CHANGED_NEW_AREA")
+check("a full list makes room for this zone's quests", watched[70] and watched[73])
+check("by untracking the lowest-level quest elsewhere, only as many as needed", not watched[74] and watched[72])
+check("and says which", sawLine("Untracked to make room for this zone's quests: Done in Feralas (30)."))
+-- nothing left to untrack (the only other zone's quest is focused): stop after one try, and don't keep trying
+C_SuperTrack={GetSuperTrackedQuestID=function() return 72 end}
+watched[73]=nil; cap=3; tries=0
+ev(f,"QUEST_LOG_UPDATE"); flush()
+check("the focused quest is never untracked for room", watched[72] and not watched[73] and tries == 1)
+check("says how many didn't fit", sawLine("1 of this zone's quests couldn't be tracked"))
+ev(f,"QUEST_LOG_UPDATE"); flush()
+check("once the limit is known it doesn't try again", tries == 1)
+C_SuperTrack=nil; C_QuestLog.GetNumQuestWatches=nil; entries[5].level=nil; entries[8].level=nil
+C_QuestLog.AddQuestWatch=function(id) watched[id]=true end
+watched[74]=nil; watched[72]=nil; QuestMobTrackerDB.autoTracked[72]=nil
+GetRealZoneText=function() return "Badlands" end; ev(f,"ZONE_CHANGED_NEW_AREA")
 print("== tracking the zone's quests without Questie")
 local savedQuestie, savedLoader = Questie, QuestieLoader
 Questie, QuestieLoader = nil, nil
@@ -302,6 +329,8 @@ check("/qmt zone turns it off while paused", qp.trackerShowOnlyCurrentZoneQuests
 SlashCmdList.QMT("zone")
 check("turning it on in the city says why all quests show", sawLine("None of your tracked quests are here"))
 GetRealZoneText=function() return "Badlands" end; ev(f,"ZONE_CHANGED_NEW_AREA")
+SlashCmdList.QMT("zonedebug")
+check("/qmt zonedebug lists the zone's quests", sawLine("Zone: Badlands") and sawLine("Reagent Run [72]"))
 SlashCmdList.QMT("zone")
 check("/qmt zone turns it off again", Questie.db.profile.trackerShowOnlyCurrentZoneQuests == false)
 Questie.db.profile.trackerShowOnlyCurrentZoneQuests = true
