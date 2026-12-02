@@ -2,6 +2,10 @@
 
 Versions follow [Semantic Versioning](https://semver.org): MAJOR.MINOR.PATCH.
 
+## 0.4.44
+
+- A quest focused in the game's tracker stays on show, even while you kill or loot for other quests.
+
 ## 0.4.43
 
 - The Questie settings are always listed, greyed out with "Needs Questie" when it isn't installed. "Track every quest in the zone" is greyed out while "this zone only" is off.

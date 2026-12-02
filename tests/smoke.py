@@ -220,6 +220,20 @@ check("items taken from the mail count for the mailbox", mb and mb.items==5)
 check("a stack's loot line counts the whole stack", mb and mb.drops==2 and mb.loot["Thick Leather"].count==5)
 check("no unknown source", not ki.mobs["Unknown source"])
 
+print("== the quest focused in the game's tracker stays on show while another quest is busy")
+qlog={{title="Focused",id=80},{title="Busy",id=81}}
+C_QuestLog.GetQuestObjectives=function() return {{type="monster",text="Mob Alpha slain: 0/5"}} end
+ev(f,"QUEST_LOG_UPDATE")
+local fq, bq = QuestMobTrackerDB.quests.Focused, QuestMobTrackerDB.quests.Busy
+local function tick(n) for _=1,n do t0=t0+1; f._s.OnUpdate(f,1) end end
+C_SuperTrack={GetSuperTrackedQuestID=function() return 80 end}
+bq.started=true; bq.lastActive=t0+5; tick(5)
+local fe, be = fq.elapsed, bq.elapsed
+tick(3)
+check("a focused quest isn't switched away from", fq.elapsed > fe and bq.elapsed == be)
+C_SuperTrack=nil; tick(3)
+check("without a focus the busy quest shows", bq.elapsed > be)
+
 print("== /qmt zone switches Questie's 'Only Show Quests In Current Zone'")
 SlashCmdList.QMT("zone")
 check("without Questie's settings it says so", sawLine("Needs Questie."))

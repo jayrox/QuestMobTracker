@@ -24,7 +24,7 @@ Questie is optional. If installed, its database is used to list the mobs and obj
 
 ![Fishing quest](media/main_fishing.png)
 
-The window follows the quest focused in the game's tracker. Use `/qmt focus` to lock it to one.
+The window stays on the quest focused in the game's tracker, even while you kill or loot for other quests. With no quest focused, it follows whichever quest you're working on. Use `/qmt focus` to lock it to one by name.
 
 ## Commands
 

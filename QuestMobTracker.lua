@@ -1293,11 +1293,10 @@ end
 
 -- Which quest are we "currently working on"?
 --   1. /qmt focus <name> override
---   2. the quest focused in the game's tracker, until another quest sees activity
+--   2. the quest focused in the game's tracker
 --   3. the mob you have targeted belongs to a quest in your log
 --   4. a quest whose mob you killed / looted in the last 5 minutes (most recent wins)
---   5. the game-tracked quest, then the most recently active one, else first alphabetically
-local lastSuper, superAt   -- game-tracker focus, and when it last changed
+--   5. the most recently active one, else first alphabetically
 local function PickQuest(list)
     if db.focus and db.focus ~= "" then
         local f = db.focus:lower()
@@ -1306,19 +1305,12 @@ local function PickQuest(list)
         end
     end
     local now = GetTime()
-    -- the quest focused in the game's tracker wins until another quest sees activity
+    -- the quest focused in the game's tracker stays on show, whatever else you kill or loot
     local st = SuperTrackedId()
-    if st ~= lastSuper then
-        lastSuper = st
-        if st and st ~= 0 then superAt = now end
-    end
-    if superAt and st and st ~= 0 then
-        local focused, otherActive
+    if st and st ~= 0 then
         for _, s in ipairs(list) do
-            if s.questId == st then focused = s
-            elseif s.lastActive and s.lastActive > superAt then otherActive = true end
+            if s.questId == st then return s end
         end
-        if focused and not otherActive then return focused end
     end
     -- targeting a mob that belongs to a quest in the log: focus that quest
     local target = UnitExists("target") and not UnitIsPlayer("target") and UName("target")
@@ -1344,9 +1336,6 @@ local function PickQuest(list)
         if s.lastActive and (not best or s.lastActive > best.lastActive) then best = s end
     end
     if best and now - best.lastActive < 300 then return best end
-    if st and st ~= 0 then
-        for _, s in ipairs(list) do if s.questId == st then return s end end
-    end
     -- nothing going on: with Questie showing only this zone's quests, show one of those too
     if QuestieZoneOnly() then
         local here
