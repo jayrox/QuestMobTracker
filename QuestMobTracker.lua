@@ -769,6 +769,39 @@ local function Ago(t)
 end
 
 -- coin text with the gold/silver/copper icons, like the game's own item tooltips
+-- Reputation standing (1 Hated .. 8 Exalted) per faction name, read from the reputation list. Factions under a
+-- collapsed header aren't listed, so what was seen before is kept.
+local standingSeen = {}
+local function FactionStandings()
+    local function Note(name, standing)
+        if type(name) == "string" and type(standing) == "number" and standing > 0 then standingSeen[name] = standing end
+    end
+    if C_Reputation and C_Reputation.GetNumFactions and C_Reputation.GetFactionDataByIndex then
+        for i = 1, C_Reputation.GetNumFactions() do
+            local d = C_Reputation.GetFactionDataByIndex(i)
+            if d and not d.isHeader or (d and d.isHeaderWithRep) then Note(d.name, d.reaction) end
+        end
+    elseif GetNumFactions and GetFactionInfo then
+        for i = 1, GetNumFactions() do
+            local name, _, standing, _, _, _, _, _, isHeader, _, hasRep = GetFactionInfo(i)
+            if not isHeader or hasRep then Note(name, standing) end
+        end
+    end
+    return standingSeen
+end
+-- the reputation window's bar colours: red for Hated and Hostile, orange Unfriendly, yellow Neutral, green above
+local STANDING_COLORS = {
+    { r = 0.8, g = 0.3, b = 0.22 }, { r = 0.8, g = 0.3, b = 0.22 }, { r = 0.75, g = 0.27, b = 0 },
+    { r = 0.9, g = 0.7, b = 0 }, { r = 0, g = 0.6, b = 0.1 }, { r = 0, g = 0.6, b = 0.1 },
+    { r = 0, g = 0.6, b = 0.1 }, { r = 0, g = 0.6, b = 0.1 },
+}
+local function StandingColor(standing)
+    if not standing then return nil end
+    local c = type(FACTION_BAR_COLORS) == "table" and FACTION_BAR_COLORS[standing]
+    if type(c) == "table" and c.r then return c end
+    return STANDING_COLORS[standing]
+end
+
 local function CoinText(c)
     c = math.floor((c or 0) + 0.5)
     -- Auctionator's padded format (62 [s] 02 [c]) when it's installed, so the numbers line up with its tooltips
@@ -1154,9 +1187,16 @@ local function BuildUI()
             end)
             GameTooltip:AddLine(" ")
             GameTooltip:AddLine("Reputation gained", 1, 0.82, 0)
+            local standings = FactionStandings()
             for _, name in ipairs(factions) do
                 local v = login.rep[name]
-                GameTooltip:AddDoubleLine(name, (v >= 0 and "+" or "") .. v, 0.7, 0.7, 0.7, v >= 0 and 0.4 or 1, v >= 0 and 0.9 or 0.4, v >= 0 and 0.5 or 0.4)
+                local c = StandingColor(standings[name])
+                local text = (v >= 0 and "+" or "") .. v
+                if c then
+                    GameTooltip:AddDoubleLine(name, text, c.r, c.g, c.b, c.r, c.g, c.b)
+                else   -- standing unknown (its header is collapsed in the reputation window)
+                    GameTooltip:AddDoubleLine(name, text, 0.7, 0.7, 0.7, v >= 0 and 0.4 or 1, v >= 0 and 0.9 or 0.4, v >= 0 and 0.5 or 0.4)
+                end
             end
         end
         if #completedQuests > 0 and not IsShiftKeyDown() then
@@ -2227,6 +2267,7 @@ local function OnChatFaction(msg)
     if lastRepMsg == msg and now - lastRepAt < 1 then return end
     lastRepMsg, lastRepAt = msg, now
     login.rep[name] = (login.rep[name] or 0) + sign * n
+    pcall(FactionStandings)   -- note its standing now, in case its header is collapsed later
     if db.traceLoot then print_("rep trace: " .. name .. " " .. (sign * n)) end
 end
 

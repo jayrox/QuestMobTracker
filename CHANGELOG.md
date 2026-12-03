@@ -2,6 +2,10 @@
 
 Versions follow [Semantic Versioning](https://semver.org): MAJOR.MINOR.PATCH.
 
+## 0.4.47
+
+- Reputation gains and losses in the XP bar tooltip are coloured by your standing with each faction, like the reputation window.
+
 ## 0.4.46
 
 - "Track every quest in the zone" untracks the last zone's quests before tracking the new zone's, so they don't run into the game's limit on tracked quests.

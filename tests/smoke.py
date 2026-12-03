@@ -335,6 +335,26 @@ SlashCmdList.QMT("zone")
 check("/qmt zone turns it off again", Questie.db.profile.trackerShowOnlyCurrentZoneQuests == false)
 Questie.db.profile.trackerShowOnlyCurrentZoneQuests = true
 
+print("== reputation in the XP bar tooltip is coloured by standing")
+local facs={{"Gadgetzan",5},{"Bloodsail Buccaneers",1},{"Durotar Supply and Logistics",4}}
+GetNumFactions=function() return #facs end
+GetFactionInfo=function(i) return facs[i][1],"",facs[i][2] end
+IsShiftKeyDown=function() return false end
+ev(f,"CHAT_MSG_COMBAT_FACTION_CHANGE","Reputation with Gadgetzan increased by 250.")
+ev(f,"CHAT_MSG_COMBAT_FACTION_CHANGE","Reputation with Bloodsail Buccaneers decreased by 25.")
+ev(f,"CHAT_MSG_COMBAT_FACTION_CHANGE","Reputation with Durotar Supply and Logistics increased by 75.")
+ev(f,"CHAT_MSG_COMBAT_FACTION_CHANGE","Reputation with Mystery Faction increased by 10.")
+local tip={}
+GameTooltip.AddDoubleLine=function(self,l,r,lr,lg,lb,rr,rg,rb) tip[l]={r,lr,lg,lb,rr,rg,rb} end
+for _,fr in ipairs(frames) do
+  local s=rawget(fr,'_s'); if s and s.OnEnter then pc(s.OnEnter, fr) end
+  if tip["Gadgetzan"] then break end
+end
+local function col(name,r,g,b) local t=tip[name]; return t and t[2]==r and t[3]==g and t[4]==b and t[5]==r and t[6]==g and t[7]==b end
+check("a friendly faction's gain is green", tip["Gadgetzan"] and tip["Gadgetzan"][1]=="+250" and col("Gadgetzan",0,0.6,0.1))
+check("a hated faction's loss is red", tip["Bloodsail Buccaneers"] and tip["Bloodsail Buccaneers"][1]=="-25" and col("Bloodsail Buccaneers",0.8,0.3,0.22))
+check("a neutral faction is yellow", col("Durotar Supply and Logistics",0.9,0.7,0))
+check("a faction without a known standing stays grey", tip["Mystery Faction"] and tip["Mystery Faction"][2]==0.7)
 UISpecialFrames={}; StaticPopupDialogs={}
 SlashCmdList.QMT("config"); SlashCmdList.QMT("config"); SlashCmdList.QMT("config")
 print("config ok", #UISpecialFrames)
