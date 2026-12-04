@@ -2,6 +2,10 @@
 
 Versions follow [Semantic Versioning](https://semver.org): MAJOR.MINOR.PATCH.
 
+## 0.4.51
+
+- Items a quest needs that aren't objectives, like the drop that summons a boss with the quest item, count too: with Questie, the mobs that drop them are listed as the quest's sources and their drops are counted.
+
 ## 0.4.50
 
 - Each tracked quest in progress gets its own part of the level bar, after the completed ones, coloured by how far along it is: grey before anything is done, then red, orange and yellow.

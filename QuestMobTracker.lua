@@ -165,7 +165,7 @@ end
 -- Optional: Questie's database. Returns a set of mob names (or nil) for a quest.
 local function QuestieMobs(questId)
     if not questId or not QuestieLoader or not QuestieLoader.ImportModule then return nil end
-    local ok, result, result2 = pcall(function()
+    local ok, result, result2, result3 = pcall(function()
         local DB = QuestieLoader:ImportModule("QuestieDB")
         if not DB or not DB.QueryQuestSingle then return nil end
         local objectives = DB.QueryQuestSingle(questId, "objectives")
@@ -192,10 +192,20 @@ local function QuestieMobs(questId)
             local odrops = o[1] and DB.QueryItemSingle(o[1], "objectDrops")    -- items from world objects
             for _, id in ipairs(odrops or {}) do addObj(id) end
         end
-        return count > 0 and names or nil, ocount > 0 and objects or nil
+        -- items the quest needs that aren't objectives, like the drop that summons the boss with the quest item:
+        -- the mobs and objects that give them are the quest's too
+        local srcItems, scount = {}, 0
+        local req = DB.QueryQuestSingle(questId, "requiredSourceItems")
+        for _, itemId in ipairs(type(req) == "table" and req or {}) do
+            local iname = DB.QueryItemSingle(itemId, "name")
+            if type(iname) == "string" and not srcItems[iname] then srcItems[iname] = true; scount = scount + 1 end
+            for _, id in ipairs(DB.QueryItemSingle(itemId, "npcDrops") or {}) do addNpc(id) end
+            for _, id in ipairs(DB.QueryItemSingle(itemId, "objectDrops") or {}) do addObj(id) end
+        end
+        return count > 0 and names or nil, ocount > 0 and objects or nil, scount > 0 and srcItems or nil
     end)
     if not ok then return nil end
-    return result, result2
+    return result, result2, result3
 end
 
 -- Optional (Questie): for each objective item, the world objects that give it, and whether any creature drops it.
@@ -687,8 +697,10 @@ local function ScanQuests()
             s.rewardMoney = QuestRewardMoney(q.questId) or s.rewardMoney
             s.isObject = s.isObject or {}
             if s.started == nil and s.elapsed > 5 then s.started = true end
-            if not s.known and not s.knownObjs then
-                s.known, s.knownObjs = QuestieMobs(q.questId)   -- nil until Questie's DB is ready
+            -- knownV 2: also the sources of the quest's required items, so sessions saved before that are read again
+            if s.knownV ~= 2 or (not s.known and not s.knownObjs) then
+                local k, ko, si = QuestieMobs(q.questId)   -- nil until Questie's DB is ready
+                if k or ko or si then s.known, s.knownObjs, s.sourceItems, s.knownV = k, ko, si, 2 end
             end
             for _, o in ipairs(objs) do
                 -- with Questie data, ignore "monster" objectives that aren't real mobs
@@ -2410,6 +2422,28 @@ local function OnChatLoot(msg)
                         matched = true
                         break
                     end
+                end
+                -- an item the quest needs that isn't an objective (the drop that summons the boss): a drop from its source
+                if not matched and not via and s.sourceItems and s.sourceItems[itemName] and src ~= "Unknown source" then
+                    if s.knownObjs and s.knownObjs[src] then isObj = true end
+                    s.members[src] = true
+                    Adopt(s, src)
+                    if isObj then s.isObject[src] = true end
+                    s.lastActive = GetTime()
+                    s.started = true
+                    s.latest = { item = itemName, count = count, mob = src, at = time() }
+                    local m = Mob(s, src)
+                    m.items = m.items + count
+                    if lootGuid then
+                        if not s.dropGUIDs[lootGuid] then
+                            s.dropGUIDs[lootGuid] = true
+                            m.drops = m.drops + 1
+                        end
+                    else
+                        m.drops = m.drops + 1
+                    end
+                    AddLoot(m, itemName, link, count)
+                    matched = true
                 end
                 -- any other item from one of this quest's mobs goes in the tooltip list too
                 if not matched and Related(s, src) then

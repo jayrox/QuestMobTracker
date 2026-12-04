@@ -63,14 +63,19 @@ QuestieLoader={ImportModule=function(self,m)
   if m=="QuestiePlayer" then return {GetCurrentZoneId=function() return GetRealZoneText()=="Feralas" and 357 or 3 end} end
   if m=="ActiveQuests" then return {Get=function(id) return activeQuests and activeQuests[id] end} end
   if m~="QuestieDB" then return nil end
-  return {QueryQuestSingle=function(id,k) if id==50 then return {[3]={{200},{201}}} elseif id==60 then return {[3]={{400}}} end return {[3]={{100}}} end,
+  return {QueryQuestSingle=function(id,k)
+            if k=="requiredSourceItems" then return id==95 and {700} or nil end
+            if id==95 then return {[3]={{701}}} end
+            if id==50 then return {[3]={{200},{201}}} elseif id==60 then return {[3]={{400}}} end return {[3]={{100}}} end,
           QueryItemSingle=function(id,k)
             if id==400 then return k=="name" and "Thick Leather" or nil end
+            if id==700 then if k=="name" then return "Enchanted Sea Kelp" elseif k=="npcDrops" then return {333} end return nil end
+            if id==701 then if k=="name" then return "Hand of Dagun" elseif k=="npcDrops" then return {334} end return nil end
             if id==200 then if k=="name" then return "Feralas Ahi" elseif k=="objectDrops" then return {900} end return nil end
             if id==201 then if k=="name" then return "Misty Reed Mahi Mahi" elseif k=="objectDrops" then return {901} end return nil end
             if k=="name" then return "Buzzard Feather" end
             if k=="npcDrops" then return {1} end end,
-          QueryNPCSingle=function(id,k) if id==111 then return "Mob Alpha" elseif id==222 then return "Mob Beta" end return "Some Other Buzzard" end,
+          QueryNPCSingle=function(id,k) if id==333 then return "Mirefin Oracle" elseif id==334 then return "Dagun the Ravenous" elseif id==111 then return "Mob Alpha" elseif id==222 then return "Mob Beta" end return "Some Other Buzzard" end,
           QueryObjectSingle=function(id,k)
             if k=="spawns" then if id==900 then return {[357]={{60,40}}} elseif id==901 then return {[33]={{20,20}}} end end
             if id==900 and k=="name" then return "Feralas Ahi Fishing Location" end if id==901 and k=="name" then return "Misty Reed Mahi Mahi Fishing Location" end return nil end}
@@ -355,6 +360,24 @@ check("a friendly faction's gain is green", tip["Gadgetzan"] and tip["Gadgetzan"
 check("a hated faction's loss is red", tip["Bloodsail Buccaneers"] and tip["Bloodsail Buccaneers"][1]=="-25" and col("Bloodsail Buccaneers",0.8,0.3,0.22))
 check("a neutral faction is yellow", col("Durotar Supply and Logistics",0.9,0.7,0))
 check("a faction without a known standing stays grey", tip["Mystery Faction"] and tip["Mystery Faction"][2]==0.7)
+print("== a quest's required source item (the drop that summons the boss) brings in the mobs that drop it")
+C_QuestLog.GetNumQuestLogEntries=function() return 1 end
+C_QuestLog.GetInfo=function(i) return {title="The Star, the Hand and the Heart",questID=95,isHeader=false} end
+C_QuestLog.IsComplete=function() return false end
+C_QuestLog.GetQuestObjectives=function() return {{type="item",text="Hand of Dagun: 0/1"}} end
+ev(f,"QUEST_LOG_UPDATE"); flush()
+local sh=QuestMobTrackerDB.quests["The Star, the Hand and the Heart"]
+check("the mob that drops the summoning item is one of the quest's", sh and sh.known and sh.known["Mirefin Oracle"] and sh.known["Dagun the Ravenous"])
+slots={{g="Creature-0-1-1-1-333-0000K",link="|cffffffff|Hitem:700::::::::|h[Enchanted Sea Kelp]|h|r"}}
+ev(f,"LOOT_READY"); ev(f,"LOOT_OPENED")
+ev(f,"CHAT_MSG_LOOT","You receive loot: |cffffffff|Hitem:700::::::::|h[Enchanted Sea Kelp]|h|r.")
+ev(f,"LOOT_CLOSED"); t0=t0+5
+local mo=sh.mobs["Mirefin Oracle"]
+check("its drop of the summoning item counts", mo and mo.drops==1 and mo.items==1 and sh.latest and sh.latest.item=="Enchanted Sea Kelp")
+sh.knownV=nil; sh.known={["Dagun the Ravenous"]=true}
+ev(f,"QUEST_LOG_UPDATE")
+check("a quest saved before this picks up the new sources", sh.known["Mirefin Oracle"] and sh.knownV==2)
+
 print("== Alt over the XP bar shows the quest of that part, Alt-click focuses it")
 QuestMobTrackerDB.focus=nil
 local log2={{title="Tanaris",isHeader=true},{title="Wastewander Justice",questID=90},{title="Water Pouch Bounty",questID=91}}
