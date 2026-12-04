@@ -433,6 +433,7 @@ local function QuestRewardMoney(questId) return CachedReward("money", questId, F
 
 local pendingXP = 0   -- reward XP of every completed quest in the log (not yet turned in)
 local pendingList = {}  -- reward XP of each completed quest, for the bar dividers
+local pendingTitles = {}  -- the title of each pendingList entry, to light up the shown quest's segment
 local completedQuests = {}  -- {title=, zone=, xp=, copper=} of each completed quest, for the Shift tooltip
 local focusXP = 0   -- reward XP of the shown quest when it is not complete yet (purple bar segment)
 local completeCount = 0   -- quests in the log that are complete (not yet turned in)
@@ -606,6 +607,7 @@ local function ScanQuests()
     local pend = 0
     local log = ReadQuestLog()
     wipe(pendingList)
+    wipe(pendingTitles)
     wipe(completedQuests)
     completeCount = 0
     for _, q in ipairs(log) do
@@ -616,7 +618,7 @@ local function ScanQuests()
             local money = QuestRewardMoney(q.questId)   -- also warms the cache while the quest is still in the log
             completedQuests[#completedQuests + 1] = { title = q.title, zone = q.zone, xp = r, copper = money or 0 }
             pend = pend + r
-            if r > 0 then pendingList[#pendingList + 1] = r end
+            if r > 0 then pendingList[#pendingList + 1] = r; pendingTitles[#pendingList] = q.title end
         end
     end
     pendingXP = pend
@@ -1138,6 +1140,9 @@ local function BuildUI()
     ui.xpBar.pend = ui.xpBar:CreateTexture(nil, "ARTWORK")
     ui.xpBar.pend:SetColorTexture(0.3, 0.85, 0.4, 0.95)
     ui.xpBar.pend:SetPoint("TOPLEFT", ui.xpBar.cur, "TOPRIGHT"); ui.xpBar.pend:SetPoint("BOTTOMLEFT", ui.xpBar.cur, "BOTTOMRIGHT")
+    ui.xpBar.mine = ui.xpBar:CreateTexture(nil, "ARTWORK", nil, 1)   -- the shown quest's share of the green, when it's complete
+    ui.xpBar.mine:SetColorTexture(0.6, 1, 0.65, 0.95)
+    ui.xpBar.mine:Hide()
     ui.xpBar.focus = ui.xpBar:CreateTexture(nil, "ARTWORK")   -- reward of the shown quest, if not yet complete
     ui.xpBar.focus:SetColorTexture(0.72, 0.58, 1, 0.9)
     ui.xpBar.focus:SetPoint("TOPLEFT", ui.xpBar.pend, "TOPRIGHT"); ui.xpBar.focus:SetPoint("BOTTOMLEFT", ui.xpBar.pend, "BOTTOMRIGHT")
@@ -1743,6 +1748,23 @@ Refresh = function()
         local focW = math.min(bw - curW - pendW, bw * fx / mx)
         ui.xpBar.focus:SetWidth(math.max(0.001, focW))
         ui.xpBar.focus:SetShown(focW > 0.5)
+        -- lighter green: the shown quest's share, when it's one of the completed ones
+        local mineX, mineW = curW, 0
+        if s and s.complete then
+            for i = 1, #pendingList do
+                local w = bw * pendingList[i] / mx
+                if pendingTitles[i] == s.title then mineW = math.min(w, curW + pendW - mineX); break end
+                mineX = mineX + w
+            end
+        end
+        if mineW > 0.5 then
+            ui.xpBar.mine:ClearAllPoints()
+            ui.xpBar.mine:SetPoint("TOPLEFT", ui.xpBar, "TOPLEFT", mineX, 0)
+            ui.xpBar.mine:SetSize(mineW, 6)
+            ui.xpBar.mine:Show()
+        else
+            ui.xpBar.mine:Hide()
+        end
         -- thin dark divider after each completed quest's share (except the last)
         local x, shown = curW, 0
         for i = 1, #pendingList - 1 do

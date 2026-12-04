@@ -2,6 +2,10 @@
 
 Versions follow [Semantic Versioning](https://semver.org): MAJOR.MINOR.PATCH.
 
+## 0.4.48
+
+- When the quest shown is complete, its share of the completed-quest XP on the level bar is a lighter green.
+
 ## 0.4.47
 
 - Reputation gains and losses in the XP bar tooltip are coloured by your standing with each faction, like the reputation window.
