@@ -354,7 +354,8 @@ local function ReadQuestLog()
                 local q = { title = info.title, questId = info.questID, objs = {}, zone = zone, level = info.level }
                 q.complete = C_QuestLog.IsComplete and C_QuestLog.IsComplete(info.questID) or false
                 local objs = C_QuestLog.GetQuestObjectives and C_QuestLog.GetQuestObjectives(info.questID) or {}
-                for _, o in ipairs(objs) do q.objs[#q.objs + 1] = { type = o.type, text = o.text } end
+                for _, o in ipairs(objs) do q.objs[#q.objs + 1] = { type = o.type, text = o.text, finished = o.finished } end
+                if C_QuestLog.GetQuestWatchType then q.watched = C_QuestLog.GetQuestWatchType(info.questID) ~= nil end
                 local hasText = false
                 for _, o in ipairs(q.objs) do if o.text and o.text ~= "" then hasText = true end end
                 if not hasText then q.text = QuestObjectiveText(i, info.questID) end
@@ -371,9 +372,10 @@ local function ReadQuestLog()
                 local q = { title = title, questId = questId, complete = (isComplete == 1 or isComplete == true), objs = {},
                     zone = zone, level = level }
                 for j = 1, (GetNumQuestLeaderBoards(i) or 0) do
-                    local text, otype = GetQuestLogLeaderBoard(j, i)
-                    q.objs[#q.objs + 1] = { type = otype, text = text }
+                    local text, otype, finished = GetQuestLogLeaderBoard(j, i)
+                    q.objs[#q.objs + 1] = { type = otype, text = text, finished = finished }
                 end
+                if IsQuestWatched then q.watched = IsQuestWatched(i) and true or false end
                 local hasText = false
                 for _, o in ipairs(q.objs) do if o.text and o.text ~= "" then hasText = true end end
                 if not hasText then q.text = QuestObjectiveText(i, questId) end
@@ -434,8 +436,11 @@ local function QuestRewardMoney(questId) return CachedReward("money", questId, F
 local pendingXP = 0   -- reward XP of every completed quest in the log (not yet turned in)
 local pendingList = {}  -- reward XP of each completed quest, for the bar dividers
 local pendingTitles = {}  -- the title of each pendingList entry, to light up the shown quest's segment
+local pendingIds = {}  -- the quest ID of each pendingList entry, to open it in the quest log
 local completedQuests = {}  -- {title=, zone=, xp=, copper=} of each completed quest, for the Shift tooltip
-local focusXP = 0   -- reward XP of the shown quest when it is not complete yet (purple bar segment)
+local focusXP = 0   -- reward XP of the shown quest when it is not complete yet
+local inProgress = {}   -- quests not yet complete, in log order: {title=, xp=, frac=, watched=}, for the bar's progress segments
+local trackedXP = 0   -- reward XP of the in-progress quests shown on the bar
 local completeCount = 0   -- quests in the log that are complete (not yet turned in)
 -- quest-related earnings since login (not saved): mob XP/gold of related mobs plus turn-in rewards
 local login = { xp = 0, copper = 0, turnedIn = 0, rep = {} }   -- rep: faction -> reputation gained this session
@@ -608,6 +613,8 @@ local function ScanQuests()
     local log = ReadQuestLog()
     wipe(pendingList)
     wipe(pendingTitles)
+    wipe(pendingIds)
+    wipe(inProgress)
     wipe(completedQuests)
     completeCount = 0
     for _, q in ipairs(log) do
@@ -618,7 +625,21 @@ local function ScanQuests()
             local money = QuestRewardMoney(q.questId)   -- also warms the cache while the quest is still in the log
             completedQuests[#completedQuests + 1] = { title = q.title, zone = q.zone, xp = r, copper = money or 0 }
             pend = pend + r
-            if r > 0 then pendingList[#pendingList + 1] = r; pendingTitles[#pendingList] = q.title end
+            if r > 0 then pendingList[#pendingList + 1] = r; pendingTitles[#pendingList] = q.title; pendingIds[#pendingList] = q.questId end
+        else
+            -- average completion of the objectives: "3/8" counts as 3/8, one without a count as done or not
+            local sum, n = 0, 0
+            for _, o in ipairs(q.objs) do
+                local a, b = (o.text or ""):match("(%d+)%s*/%s*(%d+)")
+                a, b = tonumber(a), tonumber(b)
+                if a and b and b > 0 then sum = sum + math.min(1, a / b)
+                else sum = sum + ((o.finished and o.finished ~= 0) and 1 or 0) end
+                n = n + 1
+            end
+            local r = QuestRewardXP(q.questId) or 0
+            if r > 0 then
+                inProgress[#inProgress + 1] = { title = q.title, questId = q.questId, xp = r, frac = n > 0 and sum / n or 0, watched = q.watched }
+            end
         end
     end
     pendingXP = pend
@@ -727,17 +748,23 @@ local OBJ_H = 14
 
 -- red -> orange -> yellow -> green, the tracker's quest-difficulty colors; green only when complete
 local PROGRESS_STOPS = { { 1, 0.20, 0.20 }, { 1, 0.50, 0.15 }, { 1, 0.82, 0.10 }, { 0.40, 1, 0.40 } }
-local function ProgressColor(frac)
+-- red at 0, through orange and yellow, to green at 1
+local function ProgressRGB(frac)
     frac = math.min(1, math.max(0, frac))
-    if frac >= 1 then
-        local c = PROGRESS_STOPS[4]
-        return string.format("|cff%02x%02x%02x", math.floor(c[1] * 255), math.floor(c[2] * 255), math.floor(c[3] * 255))
-    end
+    if frac >= 1 then local c = PROGRESS_STOPS[4]; return c[1], c[2], c[3] end
     local t = frac * 3                       -- 0..3 over the first three segments
     local i = math.min(3, math.floor(t) + 1)
     local a, b, f = PROGRESS_STOPS[i], PROGRESS_STOPS[i + 1], t - (i - 1)
-    return string.format("|cff%02x%02x%02x", math.floor((a[1] + (b[1] - a[1]) * f) * 255),
-        math.floor((a[2] + (b[2] - a[2]) * f) * 255), math.floor((a[3] + (b[3] - a[3]) * f) * 255))
+    return a[1] + (b[1] - a[1]) * f, a[2] + (b[2] - a[2]) * f, a[3] + (b[3] - a[3]) * f
+end
+local function ProgressColor(frac)
+    local r, g, b = ProgressRGB(frac)
+    return string.format("|cff%02x%02x%02x", math.floor(r * 255), math.floor(g * 255), math.floor(b * 255))
+end
+-- the level bar's colour for a quest in progress: grey before anything is done, then as ProgressRGB
+local function QuestBarRGB(frac)
+    if frac <= 0 then return 0.55, 0.56, 0.6 end
+    return ProgressRGB(frac)
 end
 local ROW_H = 18
 local picked  -- session currently displayed
@@ -1143,9 +1170,7 @@ local function BuildUI()
     ui.xpBar.mine = ui.xpBar:CreateTexture(nil, "ARTWORK", nil, 1)   -- the shown quest's share of the green, when it's complete
     ui.xpBar.mine:SetColorTexture(0.6, 1, 0.65, 0.95)
     ui.xpBar.mine:Hide()
-    ui.xpBar.focus = ui.xpBar:CreateTexture(nil, "ARTWORK")   -- reward of the shown quest, if not yet complete
-    ui.xpBar.focus:SetColorTexture(0.72, 0.58, 1, 0.9)
-    ui.xpBar.focus:SetPoint("TOPLEFT", ui.xpBar.pend, "TOPRIGHT"); ui.xpBar.focus:SetPoint("BOTTOMLEFT", ui.xpBar.pend, "BOTTOMRIGHT")
+    ui.xpBar.prog = {}   -- one per quest in progress, after the green: its reward, coloured by how far along it is
     ui.xpBar.div = {}
     local function ShowXPTooltip(self)
         local xp, mx = UnitXP("player"), UnitXPMax("player")
@@ -1173,7 +1198,10 @@ local function BuildUI()
         end
         GameTooltip:AddDoubleLine("After turn-ins", string.format("%d / %d", xp + pendingXP, mx), 0.7, 0.7, 0.7, 1, 1, 1)
         if focusXP > 0 then
-            GameTooltip:AddDoubleLine("If shown quest is done", string.format("+%d -> %d / %d", focusXP, xp + pendingXP + focusXP, mx), 0.72, 0.58, 1, 1, 1, 1)
+            GameTooltip:AddDoubleLine("If shown quest is done", string.format("+%d -> %d / %d", focusXP, xp + pendingXP + focusXP, mx), 0.7, 0.7, 0.7, 1, 1, 1)
+        end
+        if trackedXP > focusXP then
+            GameTooltip:AddDoubleLine("If all quests on the bar are done", string.format("+%d -> %d / %d", trackedXP, xp + pendingXP + trackedXP, mx), 0.7, 0.7, 0.7, 1, 1, 1)
         end
         GameTooltip:AddDoubleLine("Remaining", tostring(math.max(0, mx - xp - pendingXP)), 0.7, 0.7, 0.7, 1, 1, 1)
         GameTooltip:AddLine(" ")
@@ -1208,7 +1236,10 @@ local function BuildUI()
         local hintAlt = self.segs and #self.segs > 0
         if hintShift or hintAlt then GameTooltip:AddLine(" ") end
         if hintShift then GameTooltip:AddLine("Hold Shift to list the completed quests", 0.5, 0.52, 0.58) end
-        if hintAlt then GameTooltip:AddLine("Hold Alt over a quest's part of the bar for its details", 0.5, 0.52, 0.58) end
+        if hintAlt then
+            GameTooltip:AddLine("Hold Alt over a quest's part of the bar for its details", 0.5, 0.52, 0.58)
+            GameTooltip:AddLine("Right-click a quest's part to open it in the quest log", 0.5, 0.52, 0.58)
+        end
         GameTooltip:Show()
     end
     -- the quest share (segment) of the bar under the cursor
@@ -1229,8 +1260,9 @@ local function BuildUI()
         GameTooltip:SetOwner(self, "ANCHOR_TOP")
         GameTooltip:AddLine(g.title, 1, 0.82, 0)
         if s and s.zone then GameTooltip:AddLine(s.zone, 0.62, 0.64, 0.7) end
-        if g.preview then
-            GameTooltip:AddLine("In progress: its reward is the purple part of the bar", 0.72, 0.58, 1, true)
+        if g.progress then
+            local r, gr, b = QuestBarRGB(g.frac or 0)
+            GameTooltip:AddLine(string.format("In progress: %d%% done", math.floor((g.frac or 0) * 100 + 0.5)), r, gr, b)
         else
             GameTooltip:AddLine("Complete, ready to hand in", 0.4, 0.9, 0.5)
         end
@@ -1249,11 +1281,12 @@ local function BuildUI()
         if money > 0 then reward[#reward + 1] = CoinText(money) end
         if #reward > 0 then GameTooltip:AddDoubleLine("Reward", table.concat(reward, "   "), 0.7, 0.7, 0.7, 0.4, 0.9, 0.5) end
         GameTooltip:AddLine(" ")
-        if g.preview then
+        if g.shown then
             GameTooltip:AddLine("Shown in the window", 0.5, 0.52, 0.58)
         else
             GameTooltip:AddLine("Alt-click to focus this quest", 0.5, 0.52, 0.58)
         end
+        GameTooltip:AddLine("Right-click to open it in the quest log", 0.5, 0.52, 0.58)
         GameTooltip:Show()
     end
     -- focus a quest from the bar: the game's tracker focus, or the /qmt focus lock if one is set
@@ -1270,6 +1303,42 @@ local function BuildUI()
             db.focus = title
         end
         Refresh()
+    end
+    -- open the quest log on a quest. Forever's log lives on the world map, and opening it there from addon code taints
+    -- the map, so select the quest and open the map to it (as Questie does); a standalone log is opened and scrolled.
+    local function OpenQuestInLog(questId)
+        if not questId then return end
+        if InCombatLockdown and InCombatLockdown() then print_("Can't open the quest log in combat."); return end
+        if InputUtil and InputUtil.IsGamepadUIEnabled and InputUtil.IsGamepadUIEnabled() then
+            print_("Can't open the quest log from an addon in controller mode."); return
+        end
+        local forever = WOW_PROJECT_CAMELOT and WOW_PROJECT_ID == WOW_PROJECT_CAMELOT
+        local logFrame = QuestLogExFrame or ClassicQuestLog or QuestLogFrame
+        if forever and C_QuestLog and C_QuestLog.SetSelectedQuest then
+            C_QuestLog.SetSelectedQuest(questId)
+            local map = GetQuestUiMapID and GetQuestUiMapID(questId)
+            if (not map or map == 0) and C_QuestLog.GetNextWaypoint then map = C_QuestLog.GetNextWaypoint(questId) end
+            if (not map or map == 0) and C_Map and C_Map.GetBestMapForUnit then map = C_Map.GetBestMapForUnit("player") end
+            if not map or map == 0 then return end
+            if C_Map and C_Map.OpenWorldMap then C_Map.OpenWorldMap(map)
+            elseif WorldMapFrame then WorldMapFrame:Show(); WorldMapFrame:SetMapID(map) end
+        elseif QuestMapFrame_OpenToQuestDetails and not logFrame then
+            QuestMapFrame_OpenToQuestDetails(questId)
+        elseif logFrame then
+            local index = (C_QuestLog and C_QuestLog.GetLogIndexForQuestID and C_QuestLog.GetLogIndexForQuestID(questId))
+                or (GetQuestLogIndexByID and GetQuestLogIndexByID(questId))
+            if not index or index == 0 then return end
+            if SelectQuestLogEntry then SelectQuestLogEntry(index) end
+            if QuestLog_SetSelection then pcall(QuestLog_SetSelection, index) end
+            local bar = (QuestLogListScrollFrame and QuestLogListScrollFrame.ScrollBar) or QuestLogListScrollFrameScrollBar
+            if bar and bar.GetValueStep then
+                local step = bar:GetValueStep()
+                bar:SetValue(math.max(0, index * step - step * 3))   -- a few lines of context above it
+            end
+            if not logFrame:IsShown() then ShowUIPanel(logFrame) end
+            if QuestLog_UpdateQuestDetails then pcall(QuestLog_UpdateQuestDetails) end
+            if QuestLog_Update then pcall(QuestLog_Update) end
+        end
     end
     local function ShowBarTooltip(self)
         local _, g
@@ -1293,11 +1362,16 @@ local function BuildUI()
             ShowBarTooltip(self)
         end
     end)
-    -- Alt-click a completed quest's share to focus it
+    -- Alt-click a quest's share to focus it
     ui.xpBar:SetScript("OnMouseUp", function(self, button)
+        if button == "RightButton" then   -- right-click a quest's share to open it in the quest log
+            local _, g = SegmentAt(self)
+            if g then OpenQuestInLog(g.questId) end
+            return
+        end
         if button ~= "LeftButton" or not (IsAltKeyDown and IsAltKeyDown()) then return end
         local _, g = SegmentAt(self)
-        if g and not g.preview then
+        if g and not g.shown then
             FocusQuest(g.title)
             self.qmtSeg = nil   -- redraw the tooltip on the next frame
         end
@@ -1822,57 +1896,76 @@ Refresh = function()
         ui.xpBar.cur:SetWidth(math.max(0.001, curW))
         ui.xpBar.pend:SetWidth(math.max(0.001, pendW))
         ui.xpBar.pend:SetShown(pendW > 0.5)
-        -- light purple: where the bar would reach if the shown quest were completed too
-        local fx = (s and not s.complete and s.rewardXP) or 0
-        focusXP = fx
-        local focW = math.min(bw - curW - pendW, bw * fx / mx)
-        ui.xpBar.focus:SetWidth(math.max(0.001, focW))
-        ui.xpBar.focus:SetShown(focW > 0.5)
-        -- lighter green: the shown quest's share, when it's one of the completed ones
-        local mineX, mineW = curW, 0
-        if s and s.complete then
-            for i = 1, #pendingList do
-                local w = bw * pendingList[i] / mx
-                if pendingTitles[i] == s.title then mineW = math.min(w, curW + pendW - mineX); break end
-                mineX = mineX + w
-            end
-        end
-        if mineW > 0.5 then
-            ui.xpBar.mine:ClearAllPoints()
-            ui.xpBar.mine:SetPoint("TOPLEFT", ui.xpBar, "TOPLEFT", mineX, 0)
-            ui.xpBar.mine:SetSize(mineW, 6)
-            ui.xpBar.mine:Show()
-        else
-            ui.xpBar.mine:Hide()
-        end
-        -- where each quest's share sits, for the Alt tooltip and Alt-click
+        -- where each quest's share sits, for the colours, the dividers, the Alt tooltip and Alt-click
         local segs, sx = {}, curW
         for i = 1, #pendingList do
             local w = bw * pendingList[i] / mx
             local x1 = math.min(sx + w, curW + pendW)
-            if x1 > sx then segs[#segs + 1] = { x0 = sx, x1 = x1, title = pendingTitles[i], xp = pendingList[i] } end
+            if x1 > sx then segs[#segs + 1] = { x0 = sx, x1 = x1, title = pendingTitles[i], questId = pendingIds[i], xp = pendingList[i] } end
             sx = sx + w
         end
-        if s and focW > 0.5 then
-            segs[#segs + 1] = { x0 = curW + pendW, x1 = curW + pendW + focW, title = s.title, xp = fx, preview = true }
+        -- after the green: the quests in progress, the shown one first, then the tracked ones, each coloured by progress
+        local order = {}
+        focusXP = 0
+        for _, p in ipairs(inProgress) do
+            if s and p.title == s.title then table.insert(order, 1, p); focusXP = p.xp
+            elseif p.watched then order[#order + 1] = p end
         end
-        ui.xpBar.segs = segs;
-        -- thin dark divider after each completed quest's share (except the last)
-        local x, shown = curW, 0
-        for i = 1, #pendingList - 1 do
-            x = x + bw * pendingList[i] / mx
-            if x < curW + pendW - 1 then
-                shown = shown + 1
-                local d = ui.xpBar.div[shown]
-                if not d then
-                    d = ui.xpBar:CreateTexture(nil, "OVERLAY")
-                    d:SetColorTexture(0, 0, 0, 0.55)
-                    d:SetSize(1, 6)
-                    ui.xpBar.div[shown] = d
+        trackedXP = 0
+        sx = curW + pendW
+        local np = 0
+        for _, p in ipairs(order) do
+            local x1 = math.min(bw, sx + bw * p.xp / mx)
+            if x1 - sx > 0.5 then
+                trackedXP = trackedXP + p.xp
+                local shownQuest = s and p.title == s.title
+                segs[#segs + 1] = { x0 = sx, x1 = x1, title = p.title, questId = p.questId, xp = p.xp, frac = p.frac, progress = true, shown = shownQuest }
+                np = np + 1
+                local tex = ui.xpBar.prog[np]
+                if not tex then tex = ui.xpBar:CreateTexture(nil, "ARTWORK"); ui.xpBar.prog[np] = tex end
+                local r, g, b = QuestBarRGB(p.frac)
+                if shownQuest then
+                    if p.frac <= 0 then r, g, b = 0.72, 0.58, 1   -- nothing done yet: purple
+                    else r, g, b = r + (1 - r) * 0.45, g + (1 - g) * 0.45, b + (1 - b) * 0.45 end   -- lighter, like the shown completed quest's green
                 end
-                d:ClearAllPoints(); d:SetPoint("TOPLEFT", ui.xpBar, "TOPLEFT", x, 0)
-                d:Show()
+                tex:SetColorTexture(r, g, b, 0.9)
+                tex:ClearAllPoints(); tex:SetPoint("TOPLEFT", ui.xpBar, "TOPLEFT", sx, 0)
+                tex:SetSize(x1 - sx, 6)
+                tex:Show()
             end
+            sx = x1
+            if sx >= bw then break end
+        end
+        for i = np + 1, #ui.xpBar.prog do ui.xpBar.prog[i]:Hide() end
+        -- lighter green: the shown quest's share, when it's one of the completed ones
+        local mine
+        if s and s.complete then
+            for _, g in ipairs(segs) do if not g.progress and g.title == s.title then mine = g; break end end
+        end
+        if mine and mine.x1 - mine.x0 > 0.5 then
+            ui.xpBar.mine:ClearAllPoints()
+            ui.xpBar.mine:SetPoint("TOPLEFT", ui.xpBar, "TOPLEFT", mine.x0, 0)
+            ui.xpBar.mine:SetSize(mine.x1 - mine.x0, 6)
+            ui.xpBar.mine:Show()
+        else
+            ui.xpBar.mine:Hide()
+        end
+        for _, g in ipairs(segs) do if g.shown or g == mine then g.shown = true end end
+        ui.xpBar.segs = segs
+        -- thin dark divider after each quest's share (except the last)
+        local shown = 0
+        for i = 1, #segs - 1 do
+            local x = segs[i].x1
+            shown = shown + 1
+            local d = ui.xpBar.div[shown]
+            if not d then
+                d = ui.xpBar:CreateTexture(nil, "OVERLAY")
+                d:SetColorTexture(0, 0, 0, 0.55)
+                d:SetSize(1, 6)
+                ui.xpBar.div[shown] = d
+            end
+            d:ClearAllPoints(); d:SetPoint("TOPLEFT", ui.xpBar, "TOPLEFT", x, 0)
+            d:Show()
         end
         for i = shown + 1, #ui.xpBar.div do ui.xpBar.div[i]:Hide() end
         ui.xpBar:ClearAllPoints(); ui.xpBar:SetPoint("TOPLEFT", ui, "TOPLEFT", PAD, y - 2)

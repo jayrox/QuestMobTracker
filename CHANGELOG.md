@@ -2,6 +2,12 @@
 
 Versions follow [Semantic Versioning](https://semver.org): MAJOR.MINOR.PATCH.
 
+## 0.4.50
+
+- Each tracked quest in progress gets its own part of the level bar, after the completed ones, coloured by how far along it is: grey before anything is done, then red, orange and yellow.
+- The quest shown in the window comes first on the bar: purple while nothing is done, otherwise a lighter shade of its colour.
+- Right-click a quest's part of the bar to open it in the quest log.
+
 ## 0.4.49
 
 - Hold Alt over the level bar to see the details of the quest under the cursor: zone, objectives, hand-in and reward. Alt-click a completed quest's part of the bar to focus it.

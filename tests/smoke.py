@@ -387,10 +387,77 @@ tipLines={}; cx=100+(segs[1].x0+segs[1].x1)/2; pc(bar._s.OnUpdate, bar)
 check("moving to another part switches the tooltip", tipHas("Wastewander Justice") and not tipHas("Water Pouch Bounty"))
 alt=false; pc(bar._s.OnMouseUp, bar, "LeftButton")
 check("a plain click doesn't focus", superSet==nil)
+local other
+for _,g in ipairs(segs) do if not g.shown then other=g end end
+cx=100+(other.x0+other.x1)/2
 alt=true; pc(bar._s.OnMouseUp, bar, "LeftButton")
-check("Alt-click focuses that quest in the game's tracker", superSet==90)
+check("Alt-click focuses that quest in the game's tracker", superSet==(other.title=="Wastewander Justice" and 90 or 91))
+local clicked=superSet
+pc(bar._s.OnMouseUp, bar, "LeftButton")
+segs=rawget(bar,'segs')
+local shownSeg
+for _,g in ipairs(segs) do if g.shown then shownSeg=g end end
+check("the clicked quest is now the one shown", shownSeg and shownSeg.title==other.title)
 tipLines={}; alt=false; pc(bar._s.OnUpdate, bar)
 check("letting go of Alt goes back to the level tooltip", tipHas("progress") and tipHas("Hold Alt"))
+print("== tracked quests in progress get a part of the bar, coloured by progress")
+table.insert(log2,{title="Thistleshrub Valley",questID=92})
+table.insert(log2,{title="Gadgetzan Water Survey",questID=93})
+table.insert(log2,{title="Untracked Errand",questID=94})
+C_QuestLog.GetQuestObjectives=function(id)
+  if id==92 then return {{type="monster",text="Thistleshrub Dew Collector slain: 0/8"}} end
+  if id==93 then return {{type="item",text="Water Sample: 4/8"},{type="event",text="Survey the oasis",finished=false},{type="event",text="Visit the well",finished=true}} end
+  if id==94 then return {{type="monster",text="Bandit slain: 2/8"}} end
+  return {{type="monster",text="Wastewander Bandit slain: 10/10"}}
+end
+C_QuestLog.GetQuestWatchType=function(id) if id==92 or id==93 then return 0 end end
+local texCols={}
+bar.CreateTexture=function() local x=stub(); x.SetColorTexture=function(self,r,g,b) texCols[#texCols+1]={r,g,b} end; return x end
+ev(f,"QUEST_LOG_UPDATE"); flush(); ev(f,"PLAYER_TARGET_CHANGED")
+segs=rawget(bar,'segs')
+local prog={}
+for _,g in ipairs(segs) do if g.progress then prog[#prog+1]=g end end
+check("each tracked quest in progress has a part, untracked ones don't", #prog==2 and prog[1].title=="Thistleshrub Valley" and prog[2].title=="Gadgetzan Water Survey")
+check("progress is the average of the objectives", prog[2] and math.abs(prog[2].frac-0.5)<1e-9 and prog[1].frac==0)
+local function near(c,r,g,b) return c and math.abs(c[1]-r)<0.01 and math.abs(c[2]-g)<0.01 and math.abs(c[3]-b)<0.01 end
+check("nothing done yet is grey", near(texCols[1],0.55,0.56,0.6))
+check("half done is between orange and yellow", near(texCols[2],1,0.66,0.125))
+tipLines={}; alt=true; cx=100+(prog[2].x0+prog[2].x1)/2; pc(bar._s.OnUpdate, bar)
+check("Alt over it says how far along it is", tipHas("Gadgetzan Water Survey") and tipHas("In progress: 50% done"))
+local function colOf(title)
+  texCols={}; ev(f,"PLAYER_TARGET_CHANGED")
+  segs=rawget(bar,'segs'); local k=0
+  for _,g in ipairs(segs) do if g.progress then k=k+1; if g.title==title then return texCols[k], g end end end
+end
+superSet=93
+local c93,g93=colOf("Gadgetzan Water Survey")
+check("the shown quest in progress is a lighter shade of its colour", g93 and g93.shown and near(c93,1,0.813,0.519))
+superSet=92
+local c92,g92=colOf("Thistleshrub Valley")
+check("the shown quest with nothing done is purple", g92 and g92.shown and near(c92,0.72,0.58,1))
+print("== right-click a quest's part opens it in the quest log")
+local selQ, openedMap
+WOW_PROJECT_CAMELOT=99; WOW_PROJECT_ID=99
+C_QuestLog.SetSelectedQuest=function(id) selQ=id end
+GetQuestUiMapID=function(id) return 1446 end
+C_Map={OpenWorldMap=function(m) openedMap=m end}
+segs=rawget(bar,'segs')
+local tq
+for _,g in ipairs(segs) do if g.title=="Thistleshrub Valley" then tq=g end end
+cx=100+(tq.x0+tq.x1)/2; alt=false
+InCombatLockdown=function() return true end
+pc(bar._s.OnMouseUp, bar, "RightButton")
+check("not in combat", selQ==nil and sawLine("Can't open the quest log in combat"))
+InCombatLockdown=function() return false end
+pc(bar._s.OnMouseUp, bar, "RightButton")
+check("right-click selects the quest and opens the map to it", selQ==92 and openedMap==1446)
+check("right-click doesn't change focus", superSet==92)
+selQ=nil
+for _,g in ipairs(segs) do if g.title=="Water Pouch Bounty" then tq=g end end
+cx=100+(tq.x0+tq.x1)/2
+pc(bar._s.OnMouseUp, bar, "RightButton")
+check("completed quests open too", selQ==91)
+WOW_PROJECT_CAMELOT=nil; WOW_PROJECT_ID=nil; C_Map=nil; GetQuestUiMapID=nil; InCombatLockdown=nil
 C_SuperTrack=nil; IsAltKeyDown=nil
 UISpecialFrames={}; StaticPopupDialogs={}
 SlashCmdList.QMT("config"); SlashCmdList.QMT("config"); SlashCmdList.QMT("config")
