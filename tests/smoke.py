@@ -355,6 +355,43 @@ check("a friendly faction's gain is green", tip["Gadgetzan"] and tip["Gadgetzan"
 check("a hated faction's loss is red", tip["Bloodsail Buccaneers"] and tip["Bloodsail Buccaneers"][1]=="-25" and col("Bloodsail Buccaneers",0.8,0.3,0.22))
 check("a neutral faction is yellow", col("Durotar Supply and Logistics",0.9,0.7,0))
 check("a faction without a known standing stays grey", tip["Mystery Faction"] and tip["Mystery Faction"][2]==0.7)
+print("== Alt over the XP bar shows the quest of that part, Alt-click focuses it")
+QuestMobTrackerDB.focus=nil
+local log2={{title="Tanaris",isHeader=true},{title="Wastewander Justice",questID=90},{title="Water Pouch Bounty",questID=91}}
+C_QuestLog.GetNumQuestLogEntries=function() return #log2 end
+C_QuestLog.GetInfo=function(i) return log2[i] end
+C_QuestLog.IsComplete=function(id) return id==90 or id==91 end
+C_QuestLog.GetQuestObjectives=function(id) return {{type="monster",text="Wastewander Bandit slain: 10/10"}} end
+GetQuestLogRewardXP=function(id) return id==90 and 200 or 300 end
+local superSet
+C_SuperTrack={GetSuperTrackedQuestID=function() return superSet or 0 end, SetSuperTrackedQuestID=function(id) superSet=id end}
+ev(f,"QUEST_LOG_UPDATE"); flush()
+ev(f,"PLAYER_TARGET_CHANGED")   -- redraw the window with the new log
+local bar
+for _,fr in ipairs(frames) do if rawget(fr,'segs') then bar=fr end end
+local segs=bar and rawget(bar,'segs')
+check("the bar knows each completed quest's part", segs and #segs==2 and segs[1].title=="Wastewander Justice" and segs[2].title=="Water Pouch Bounty")
+local cx=0
+GetCursorPosition=function() return cx,0 end
+bar.GetLeft=function() return 100 end
+bar.GetEffectiveScale=function() return 1 end
+local tipLines={}
+GameTooltip.AddLine=function(self,l) tipLines[#tipLines+1]=l end
+local function tipHas(text) for _,l in ipairs(tipLines) do if tostring(l):find(text,1,true) then return true end end end
+local alt=true
+IsAltKeyDown=function() return alt end
+cx=100+(segs[2].x0+segs[2].x1)/2
+pc(bar._s.OnEnter, bar)
+check("Alt shows the quest under the cursor", tipHas("Water Pouch Bounty") and tipHas("Complete, ready to hand in") and tipHas("Alt-click to focus"))
+tipLines={}; cx=100+(segs[1].x0+segs[1].x1)/2; pc(bar._s.OnUpdate, bar)
+check("moving to another part switches the tooltip", tipHas("Wastewander Justice") and not tipHas("Water Pouch Bounty"))
+alt=false; pc(bar._s.OnMouseUp, bar, "LeftButton")
+check("a plain click doesn't focus", superSet==nil)
+alt=true; pc(bar._s.OnMouseUp, bar, "LeftButton")
+check("Alt-click focuses that quest in the game's tracker", superSet==90)
+tipLines={}; alt=false; pc(bar._s.OnUpdate, bar)
+check("letting go of Alt goes back to the level tooltip", tipHas("progress") and tipHas("Hold Alt"))
+C_SuperTrack=nil; IsAltKeyDown=nil
 UISpecialFrames={}; StaticPopupDialogs={}
 SlashCmdList.QMT("config"); SlashCmdList.QMT("config"); SlashCmdList.QMT("config")
 print("config ok", #UISpecialFrames)

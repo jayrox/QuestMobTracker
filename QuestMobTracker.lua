@@ -1204,23 +1204,103 @@ local function BuildUI()
                 end
             end
         end
-        if #completedQuests > 0 and not IsShiftKeyDown() then
-            GameTooltip:AddLine(" ")
-            GameTooltip:AddLine("Hold Shift to list the completed quests", 0.5, 0.52, 0.58)
+        local hintShift = #completedQuests > 0 and not IsShiftKeyDown()
+        local hintAlt = self.segs and #self.segs > 0
+        if hintShift or hintAlt then GameTooltip:AddLine(" ") end
+        if hintShift then GameTooltip:AddLine("Hold Shift to list the completed quests", 0.5, 0.52, 0.58) end
+        if hintAlt then GameTooltip:AddLine("Hold Alt over a quest's part of the bar for its details", 0.5, 0.52, 0.58) end
+        GameTooltip:Show()
+    end
+    -- the quest share (segment) of the bar under the cursor
+    local function SegmentAt(self)
+        local segs = self.segs
+        if not segs or not GetCursorPosition then return end
+        local cx = GetCursorPosition()
+        local left, scale = self:GetLeft(), self:GetEffectiveScale()
+        if type(cx) ~= "number" or type(left) ~= "number" or type(scale) ~= "number" or scale <= 0 then return end
+        local x = cx / scale - left
+        for i, g in ipairs(segs) do
+            if x >= g.x0 and x < g.x1 then return i, g end
+        end
+    end
+    -- Alt tooltip: one quest's details
+    local function ShowSegmentTooltip(self, g)
+        local s = db.quests[g.title]
+        GameTooltip:SetOwner(self, "ANCHOR_TOP")
+        GameTooltip:AddLine(g.title, 1, 0.82, 0)
+        if s and s.zone then GameTooltip:AddLine(s.zone, 0.62, 0.64, 0.7) end
+        if g.preview then
+            GameTooltip:AddLine("In progress: its reward is the purple part of the bar", 0.72, 0.58, 1, true)
+        else
+            GameTooltip:AddLine("Complete, ready to hand in", 0.4, 0.9, 0.5)
+        end
+        if s and s.complete and s.destination then GameTooltip:AddLine("Hand in: " .. s.destination, 0.85, 0.85, 0.85, true) end
+        if s then
+            for _, o in ipairs(s.objectives or {}) do
+                local a, b = (o.text or ""):match("(%d+)%s*/%s*(%d+)")
+                local done = s.complete or (a and tonumber(a) >= tonumber(b))
+                GameTooltip:AddLine("  " .. (o.text or o.name or ""), done and 0.4 or 0.85, done and 0.9 or 0.85, done and 0.5 or 0.85, true)
+            end
+            if s.otherText and not s.complete then GameTooltip:AddLine(s.otherText, 0.85, 0.85, 0.85, true) end
+        end
+        local reward = {}
+        if (g.xp or 0) > 0 then reward[#reward + 1] = "+" .. g.xp .. " XP" end
+        local money = s and s.rewardMoney or 0
+        if money > 0 then reward[#reward + 1] = CoinText(money) end
+        if #reward > 0 then GameTooltip:AddDoubleLine("Reward", table.concat(reward, "   "), 0.7, 0.7, 0.7, 0.4, 0.9, 0.5) end
+        GameTooltip:AddLine(" ")
+        if g.preview then
+            GameTooltip:AddLine("Shown in the window", 0.5, 0.52, 0.58)
+        else
+            GameTooltip:AddLine("Alt-click to focus this quest", 0.5, 0.52, 0.58)
         end
         GameTooltip:Show()
     end
+    -- focus a quest from the bar: the game's tracker focus, or the /qmt focus lock if one is set
+    local function FocusQuest(title)
+        local s = db.quests[title]
+        local id = s and s.questId
+        if db.focus and db.focus ~= "" then
+            db.focus = title
+        elseif id and C_SuperTrack and C_SuperTrack.SetSuperTrackedQuestID then
+            C_SuperTrack.SetSuperTrackedQuestID(id)
+        elseif id and SetSuperTrackedQuestID then
+            SetSuperTrackedQuestID(id)
+        else
+            db.focus = title
+        end
+        Refresh()
+    end
+    local function ShowBarTooltip(self)
+        local _, g
+        if IsAltKeyDown and IsAltKeyDown() then _, g = SegmentAt(self) end
+        if g then ShowSegmentTooltip(self, g) else ShowXPTooltip(self) end
+    end
     ui.xpBar:SetScript("OnEnter", function(self)
         self.qmtHover, self.qmtShift = true, IsShiftKeyDown() and true or false
-        ShowXPTooltip(self)
+        self.qmtSeg = (IsAltKeyDown and IsAltKeyDown()) and SegmentAt(self) or nil
+        ShowBarTooltip(self)
     end)
     ui.xpBar:SetScript("OnLeave", function(self) self.qmtHover = false; GameTooltip:Hide() end)
-    -- pressing or releasing Shift while hovering switches between the short and the expanded tooltip.
+    -- pressing or releasing Shift or Alt while hovering switches tooltips; with Alt, so does moving to another quest's share.
     -- Checked every frame while hovered: MODIFIER_STATE_CHANGED isn't reliably delivered on this client.
     ui.xpBar:SetScript("OnUpdate", function(self)
         if not self.qmtHover then return end
         local shift = IsShiftKeyDown() and true or false
-        if shift ~= self.qmtShift then self.qmtShift = shift; ShowXPTooltip(self) end
+        local seg = (IsAltKeyDown and IsAltKeyDown()) and SegmentAt(self) or nil
+        if shift ~= self.qmtShift or seg ~= self.qmtSeg then
+            self.qmtShift, self.qmtSeg = shift, seg
+            ShowBarTooltip(self)
+        end
+    end)
+    -- Alt-click a completed quest's share to focus it
+    ui.xpBar:SetScript("OnMouseUp", function(self, button)
+        if button ~= "LeftButton" or not (IsAltKeyDown and IsAltKeyDown()) then return end
+        local _, g = SegmentAt(self)
+        if g and not g.preview then
+            FocusQuest(g.title)
+            self.qmtSeg = nil   -- redraw the tooltip on the next frame
+        end
     end)
 
     if db.pos then
@@ -1765,6 +1845,18 @@ Refresh = function()
         else
             ui.xpBar.mine:Hide()
         end
+        -- where each quest's share sits, for the Alt tooltip and Alt-click
+        local segs, sx = {}, curW
+        for i = 1, #pendingList do
+            local w = bw * pendingList[i] / mx
+            local x1 = math.min(sx + w, curW + pendW)
+            if x1 > sx then segs[#segs + 1] = { x0 = sx, x1 = x1, title = pendingTitles[i], xp = pendingList[i] } end
+            sx = sx + w
+        end
+        if s and focW > 0.5 then
+            segs[#segs + 1] = { x0 = curW + pendW, x1 = curW + pendW + focW, title = s.title, xp = fx, preview = true }
+        end
+        ui.xpBar.segs = segs;
         -- thin dark divider after each completed quest's share (except the last)
         local x, shown = curW, 0
         for i = 1, #pendingList - 1 do

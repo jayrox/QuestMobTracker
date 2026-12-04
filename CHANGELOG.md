@@ -2,6 +2,10 @@
 
 Versions follow [Semantic Versioning](https://semver.org): MAJOR.MINOR.PATCH.
 
+## 0.4.49
+
+- Hold Alt over the level bar to see the details of the quest under the cursor: zone, objectives, hand-in and reward. Alt-click a completed quest's part of the bar to focus it.
+
 ## 0.4.48
 
 - When the quest shown is complete, its share of the completed-quest XP on the level bar is a lighter green.
