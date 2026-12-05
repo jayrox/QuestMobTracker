@@ -304,6 +304,19 @@ C_SuperTrack=nil; C_QuestLog.GetNumQuestWatches=nil; entries[5].level=nil; entri
 C_QuestLog.AddQuestWatch=function(id) watched[id]=true end
 watched[74]=nil; watched[72]=nil; QuestMobTrackerDB.autoTracked[72]=nil
 GetRealZoneText=function() return "Badlands" end; ev(f,"ZONE_CHANGED_NEW_AREA")
+print("== 'Untrack quests from other zones'")
+watched[74]=true   -- another zone's quest, tracked by hand
+C_SuperTrack={GetSuperTrackedQuestID=function() return 72 end}
+QuestMobTrackerDB.untrackOtherZones=true
+GetRealZoneText=function() return "Feralas" end; ev(f,"ZONE_CHANGED_NEW_AREA")
+check("other zones' quests are untracked on arrival, even ones tracked by hand", not watched[74])
+check("this zone's quests stay or get tracked", watched[70] and watched[71] and watched[73])
+check("the focused quest stays", watched[72])
+check("and it says how many", sawLine("Untracked 1 quest from other zones."))
+watched[74]=true; ev(f,"QUEST_WATCH_LIST_CHANGED"); ev(f,"QUEST_LOG_UPDATE"); flush()
+check("a quest tracked by hand afterwards stays during the visit", watched[74])
+QuestMobTrackerDB.untrackOtherZones=nil; C_SuperTrack=nil; watched[74]=nil
+GetRealZoneText=function() return "Badlands" end; ev(f,"ZONE_CHANGED_NEW_AREA")
 print("== tracking the zone's quests without Questie")
 local savedQuestie, savedLoader = Questie, QuestieLoader
 Questie, QuestieLoader = nil, nil

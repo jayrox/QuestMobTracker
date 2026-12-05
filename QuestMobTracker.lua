@@ -1444,7 +1444,7 @@ local function QuestieWorkHere(questId, complete, zoneId)
     local a = AQ and AQ.Get and AQ.Get(questId)
     local quest = a and a.quest
     if type(quest) ~= "table" then return false end
-    if quest.zoneOrSort == zoneId then return true end
+    if quest.zoneOrSort == zoneId then return true, "Questie files it under this zone" end
     local function SpawnsHere(list)
         for _, sp in pairs(list or {}) do
             if type(sp) == "table" and sp.Spawns and sp.Spawns[zoneId] then return true end
@@ -1456,15 +1456,15 @@ local function QuestieWorkHere(questId, complete, zoneId)
         for _, kind in ipairs({ { fin.NPC, DB and DB.GetNPC }, { fin.GameObject, DB and DB.GetObject } }) do
             for _, id in ipairs(kind[1] or {}) do
                 local e = kind[2] and kind[2](DB, id)
-                if e and e.spawns and e.spawns[zoneId] then return true end
+                if e and e.spawns and e.spawns[zoneId] then return true, "its hand-in (" .. tostring(e.name or id) .. ") is here" end
             end
         end
     else
         for _, o in pairs(quest.Objectives or {}) do
-            if not o.Completed and SpawnsHere(o.spawnList) then return true end
+            if not o.Completed and SpawnsHere(o.spawnList) then return true, "an open objective is here" end
         end
         for _, o in pairs(quest.SpecialObjectives or {}) do
-            if not o.Completed and SpawnsHere(o.spawnList) then return true end
+            if not o.Completed and SpawnsHere(o.spawnList) then return true, "an open objective is here" end
         end
     end
     return false
@@ -1480,9 +1480,11 @@ local function QuestsHere()
     for _, q in ipairs(ReadQuestLog()) do
         if q.questId then
             local here = q.zone == zone
+            if here then q.why = "filed under this zone" end
             if not here and zoneId then
-                local ok2, r = pcall(QuestieWorkHere, q.questId, q.complete, zoneId)
+                local ok2, r, why = pcall(QuestieWorkHere, q.questId, q.complete, zoneId)
                 here = ok2 and r
+                q.why = ok2 and why or (not ok2 and ("error: " .. tostring(r))) or nil
             end
             if here then out[#out + 1] = q end
         end
@@ -1500,6 +1502,7 @@ end
 -- quests leaves no room for this zone's (then the lowest-level ones go first, never the focused quest).
 local zoneFullWarned   -- the zone we last said was over the limit, so it's said once per visit
 local watchCap         -- how many quests the client lets you track, once it has refused one
+local strippedZone     -- the zone whose arrival last untracked other zones' quests: once per visit, so you can still track one by hand
 local function TrackZoneQuests()
     if not (db and db.trackZoneQuests) then return end
     if not (C_QuestLog and C_QuestLog.AddQuestWatch and C_QuestLog.GetQuestWatchType) then return end
@@ -1520,6 +1523,19 @@ local function TrackZoneQuests()
             if C_QuestLog.RemoveQuestWatch then pcall(C_QuestLog.RemoveQuestWatch, id) end
             auto[id] = nil
         end
+    end
+    -- "Untrack quests from other zones": on arriving, untrack every quest that isn't this zone's, tracked by hand or
+    -- not, except the focused one. Once per visit, so a quest you track by hand afterwards stays.
+    if db.untrackOtherZones and strippedZone ~= zone and C_QuestLog.RemoveQuestWatch then
+        strippedZone = zone
+        local n = 0
+        for _, q in ipairs(log) do
+            if q.questId and not here[q.questId] and q.questId ~= focused and Watched(q.questId) then
+                pcall(C_QuestLog.RemoveQuestWatch, q.questId)
+                if not Watched(q.questId) then auto[q.questId] = nil; n = n + 1 end
+            end
+        end
+        if n > 0 then Notice(string.format("Untracked %d quest%s from other zones.", n, n == 1 and "" or "s")) end
     end
     local Count = C_QuestLog.GetNumQuestWatches
     local function Full()
@@ -1592,8 +1608,19 @@ local function ZoneDebug()
     print_(string.format("Watched: %s  AddQuestWatch: %s  RemoveQuestWatch: %s  focused: %s",
         tostring(W.GetNumQuestWatches and W.GetNumQuestWatches()), tostring(W.AddQuestWatch ~= nil),
         tostring(W.RemoveQuestWatch ~= nil), tostring((SuperTrackedId()))))
-    local here = {}
-    for _, q in ipairs(QuestsHere()) do here[q.questId] = true end
+    local here, why = {}, {}
+    for _, q in ipairs(QuestsHere()) do here[q.questId] = true; why[q.questId] = q.why end
+    local focused = SuperTrackedId()
+    for _, q in ipairs(ReadQuestLog()) do
+        if here[q.questId] and q.zone ~= (GetRealZoneText and GetRealZoneText()) then
+            print_(string.format("  %s [%s] under %q counts as here: %s", q.title, tostring(q.questId), tostring(q.zone),
+                tostring(why[q.questId] or "?")))
+        elseif not here[q.questId] and Watched(q.questId) then
+            print_(string.format("  %s [%s] under %q is tracked from another zone%s%s", q.title, tostring(q.questId),
+                tostring(q.zone), q.questId == focused and " (focused)" or "",
+                db.autoTracked and db.autoTracked[q.questId] and " (auto)" or ""))
+        end
+    end
     for _, q in ipairs(ReadQuestLog()) do
         if here[q.questId] or q.zone == (GetRealZoneText and GetRealZoneText()) then
             local before = W.GetQuestWatchType and W.GetQuestWatchType(q.questId)
@@ -2794,7 +2821,7 @@ local config
 OpenConfig = function()
     if config then config:SetShown(not config:IsShown()); return end
     config = CreateFrame("Frame", "QMTConfig", UIParent, BackdropTemplateMixin and "BackdropTemplate" or nil)
-    config:SetSize(300, 374)
+    config:SetSize(300, 402)
     config:SetPoint("CENTER")
     config:SetFrameStrata("DIALOG")
     config:SetMovable(true); config:EnableMouse(true); config:SetClampedToScreen(true)
@@ -2857,7 +2884,7 @@ OpenConfig = function()
     Check("Minimap", "Show minimap button", -196, function() return not db.hideMinimap end,
         function(v) db.hideMinimap = not v; if UpdateMinimapButton then UpdateMinimapButton() end end)
     -- Questie settings: always listed, greyed out without Questie. "Track every quest" works either way.
-    local zoneCb, pauseCb, trackCb
+    local zoneCb, pauseCb, trackCb, otherCb
     local function UpdateQuestieChecks()
         local has = QuestieProfile() ~= nil
         local function SetUsable(cb, on)
@@ -2874,6 +2901,8 @@ OpenConfig = function()
         SetUsable(zoneCb, has)
         SetUsable(pauseCb, has and QuestieZoneOnly())
         SetUsable(trackCb, true)
+        otherCb:SetChecked(db.untrackOtherZones and true or false)
+        SetUsable(otherCb, db.trackZoneQuests and true or false)
     end
     local function Tip(cb, title, body, worksWithout)
         if cb.SetMotionScriptsWhileDisabled then cb:SetMotionScriptsWhileDisabled(true) end   -- tooltip even when greyed
@@ -2898,12 +2927,18 @@ OpenConfig = function()
         .. "empty. With this on it lists every quest there instead, and goes back to this zone only in the next zone "
         .. "that has one.")
     trackCb = Check("ZoneTrack", "Track every quest in the zone", -280, function() return db.trackZoneQuests end,
-        function(v) db.trackZoneQuests = v; if v then UpdateZone() end end)
+        function(v) db.trackZoneQuests = v; UpdateQuestieChecks(); if v then strippedZone = nil; UpdateZone() end end)
     Tip(trackCb, "Track every quest in the zone",
         "Tracks every quest of the zone you enter, and untracks them again when you leave. Quests you tracked "
         .. "yourself, and the quest you have focused, stay as they are, unless the game's limit on tracked quests is "
         .. "reached: then the lowest-level quests from other zones are untracked, only as many as this zone needs. With Questie it also tracks quests from other zones with an open objective "
         .. "or their hand-in there.", true)
+    otherCb = Check("ZoneOther", "Untrack quests from other zones", -308, function() return db.untrackOtherZones end,
+        function(v) db.untrackOtherZones = v or nil; if v then strippedZone = nil; UpdateZone() end end, 34)
+    Tip(otherCb, "Untrack quests from other zones",
+        "When you enter a zone, untracks every quest that isn't this zone's, including ones you tracked yourself, so "
+        .. "only this zone's quests are tracked. The quest you have focused stays. A quest you track by hand afterwards "
+        .. "stays until you enter another zone.", true)
     zoneCb:SetScript("OnShow", UpdateQuestieChecks)   -- Questie's setting may have changed in its own options
     UpdateQuestieChecks()
 

@@ -2,6 +2,11 @@
 
 Versions follow [Semantic Versioning](https://semver.org): MAJOR.MINOR.PATCH.
 
+## 0.4.52
+
+- New setting under "Track every quest in the zone": "Untrack quests from other zones". As you enter a zone it untracks every quest that isn't this zone's, including ones you tracked yourself, except the focused quest.
+- `/qmt zonedebug` says why a quest filed under another zone counts as this zone's, and lists the other zones' quests still tracked.
+
 ## 0.4.51
 
 - Items a quest needs that aren't objectives, like the drop that summons a boss with the quest item, count too: with Questie, the mobs that drop them are listed as the quest's sources and their drops are counted.
