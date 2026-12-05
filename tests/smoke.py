@@ -416,10 +416,13 @@ GameTooltip.AddLine=function(self,l) tipLines[#tipLines+1]=l end
 local function tipHas(text) for _,l in ipairs(tipLines) do if tostring(l):find(text,1,true) then return true end end end
 local alt=true
 IsAltKeyDown=function() return alt end
+C_QuestLog.GetLogIndexForQuestID=function(id) return (id==90 or id==91) and 3 or nil end
+GetQuestLogQuestText=function(i) if i==3 then return "Bandits stole our water pouches."..string.char(10,10).."Get them back from the Wastewander camps.", "Collect 10." end end
 cx=100+(segs[2].x0+segs[2].x1)/2
 pc(bar._s.OnEnter, bar)
 check("Alt shows the quest under the cursor", tipHas("Water Pouch Bounty") and tipHas("Complete, ready to hand in") and tipHas("Alt-click to focus"))
 tipLines={}; cx=100+(segs[1].x0+segs[1].x1)/2; pc(bar._s.OnUpdate, bar)
+check("it shows the quest's description, on one paragraph", tipHas("Bandits stole our water pouches. Get them back from the Wastewander camps."))
 check("moving to another part switches the tooltip", tipHas("Wastewander Justice") and not tipHas("Water Pouch Bounty"))
 alt=false; pc(bar._s.OnMouseUp, bar, "LeftButton")
 check("a plain click doesn't focus", superSet==nil)
@@ -494,6 +497,7 @@ cx=100+(tq.x0+tq.x1)/2
 pc(bar._s.OnMouseUp, bar, "RightButton")
 check("completed quests open too", selQ==91)
 WOW_PROJECT_CAMELOT=nil; WOW_PROJECT_ID=nil; C_Map=nil; GetQuestUiMapID=nil; InCombatLockdown=nil
+C_QuestLog.GetLogIndexForQuestID=nil; GetQuestLogQuestText=nil
 C_SuperTrack=nil; IsAltKeyDown=nil
 UISpecialFrames={}; StaticPopupDialogs={}
 SlashCmdList.QMT("config"); SlashCmdList.QMT("config"); SlashCmdList.QMT("config")

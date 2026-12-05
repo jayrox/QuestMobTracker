@@ -2,6 +2,10 @@
 
 Versions follow [Semantic Versioning](https://semver.org): MAJOR.MINOR.PATCH.
 
+## 0.4.53
+
+- The level bar's Alt tooltip shows the quest's description from the quest log, shortened to a single paragraph.
+
 ## 0.4.52
 
 - New setting under "Track every quest in the zone": "Untrack quests from other zones". As you enter a zone it untracks every quest that isn't this zone's, including ones you tracked yourself, except the focused quest.

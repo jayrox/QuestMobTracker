@@ -336,18 +336,33 @@ end
 
 -- The quest's objective description ("Speak with X at Y"), for quests whose log shows no objective rows.
 -- Needs the quest selected in the log, so the selection is put back; cached per quest.
-local objTextCache = {}
-local function QuestObjectiveText(index, questId)
-    if objTextCache[questId] then return objTextCache[questId] end
-    if not GetQuestLogQuestText then return nil end
-    local ok, obj = pcall(function()
+local objTextCache, descCache = {}, {}
+local function ReadQuestText(index, questId)
+    if not GetQuestLogQuestText then return end
+    local ok, desc, obj = pcall(function()
         local oldSel = GetQuestLogSelection and GetQuestLogSelection()
         if SelectQuestLogEntry then SelectQuestLogEntry(index) end
-        local _, o = GetQuestLogQuestText(index)
+        local d, o = GetQuestLogQuestText(index)
         if oldSel and SelectQuestLogEntry then SelectQuestLogEntry(oldSel) end
-        return o
+        return d, o
     end)
-    if ok and type(obj) == "string" and obj ~= "" then objTextCache[questId] = obj; return obj end
+    if not ok then return end
+    if type(obj) == "string" and obj ~= "" then objTextCache[questId] = obj end
+    if type(desc) == "string" and desc ~= "" then descCache[questId] = desc end
+end
+local function QuestObjectiveText(index, questId)
+    if not objTextCache[questId] then ReadQuestText(index, questId) end
+    return objTextCache[questId]
+end
+-- The quest's story text from the log, for the level bar's Alt tooltip; cached per quest.
+local function QuestDescription(questId)
+    if not questId then return nil end
+    if descCache[questId] then return descCache[questId] end
+    local index = (C_QuestLog and C_QuestLog.GetLogIndexForQuestID and C_QuestLog.GetLogIndexForQuestID(questId))
+        or (GetQuestLogIndexByID and GetQuestLogIndexByID(questId))
+    if not index or index == 0 then return nil end
+    ReadQuestText(index, questId)
+    return descCache[questId]
 end
 
 -- Reads the quest log with whichever API this client has.
@@ -1279,6 +1294,14 @@ local function BuildUI()
             GameTooltip:AddLine("Complete, ready to hand in", 0.4, 0.9, 0.5)
         end
         if s and s.complete and s.destination then GameTooltip:AddLine("Hand in: " .. s.destination, 0.85, 0.85, 0.85, true) end
+        local desc = QuestDescription(g.questId or (s and s.questId))
+        if desc then
+            desc = desc:gsub("%s+", " ")
+            if #desc > 320 then desc = desc:sub(1, 320):gsub("%s+%S*$", "") .. "..." end   -- the first few lines
+            GameTooltip:AddLine(" ")
+            GameTooltip:AddLine(desc, 0.75, 0.72, 0.62, true)
+            GameTooltip:AddLine(" ")
+        end
         if s then
             for _, o in ipairs(s.objectives or {}) do
                 local a, b = (o.text or ""):match("(%d+)%s*/%s*(%d+)")
