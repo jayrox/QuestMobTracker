@@ -2,6 +2,11 @@
 
 Versions follow [Semantic Versioning](https://semver.org): MAJOR.MINOR.PATCH.
 
+## 0.4.54
+
+- Fixed turn-ins counted at login without any being handed in. A turn-in now counts only for a quest that has been in the quest log since login, and only once, even when the game reports it again a minute later. Skipped ones show in `/qmt kills` and `/qmt trace`.
+- The Shift list of completed quests in the level bar tooltip has a blank line above and below it.
+
 ## 0.4.53
 
 - The level bar's Alt tooltip shows the quest's description from the quest log, shortened to a single paragraph.

@@ -476,8 +476,10 @@ local function Dbg(k, v) dbg[k] = v == nil and ((dbg[k] or 0) + 1) or v end
 -- abandoned quest leaves the log too, and this client's QUEST_TURNED_IN can come late or not at all):
 --   1. the game's "<quest> completed." message   2. the QUEST_TURNED_IN event   3. Questie's API, if installed.
 -- Whichever arrives first counts it; the others are skipped for the same title.
-local turnedAt = {}
 local titleById = {}     -- questId -> title, from the last scan
+-- Titles seen in the quest log since login. This client can deliver a turn-in signal late, even at the next
+-- login, so a signal for a quest that hasn't been in the log this session belongs to an earlier one.
+local turns = { at = {}, inLog = {} }   -- at: title -> GetTime() it was counted; inLog: the titles seen
 local PAIR_WINDOW = 3   -- seconds: a quest leaving the log and a quest reward line "at the same time"
 local lastTurnInAt = -100
 local reward = { at = -100, used = true }   -- latest quest reward line (Experience gained / Received money)
@@ -485,8 +487,14 @@ local left = {}                              -- quests that just left the log an
 
 local function CountTurnIn(title, via)
     local now = GetTime()
-    if turnedAt[title] and now - turnedAt[title] < 15 then return end
-    turnedAt[title] = now
+    -- counted already: a late signal for the same turn-in can follow a minute later
+    if turns.at[title] then return end
+    if not turns.inLog[title] then
+        Dbg("turn-ins skipped (not in the log this session)")
+        if db and db.traceLoot then print_("turn-in trace: '" .. tostring(title) .. "' via " .. via .. " skipped, not in the log this session") end
+        return
+    end
+    turns.at[title] = now
     lastTurnInAt = now
     -- a reward line belonging to this turn-in must not be matched with some other quest leaving the log
     if now - reward.at < PAIR_WINDOW then reward.used = true end
@@ -644,6 +652,9 @@ local function ScanQuests()
     completeCount = 0
     for _, q in ipairs(log) do
         titleById[q.questId or 0] = q.title
+        turns.inLog[q.title] = true
+        -- still in the log well after it was counted: picked up again (a repeatable), so it can count again
+        if turns.at[q.title] and GetTime() - turns.at[q.title] > 15 then turns.at[q.title] = nil end
         if q.complete then
             completeCount = completeCount + 1
             local r = QuestRewardXP(q.questId) or 0
@@ -1210,6 +1221,7 @@ local function BuildUI()
             if IsShiftKeyDown() then
                 -- the completed quests by zone, in quest log order, with what each one pays
                 local lastZone
+                GameTooltip:AddLine(" ")
                 for _, c in ipairs(completedQuests) do
                     local zone = c.zone or "Other"
                     if zone ~= lastZone then
@@ -1221,6 +1233,7 @@ local function BuildUI()
                     if c.copper > 0 then reward[#reward + 1] = CoinText(c.copper) end
                     GameTooltip:AddDoubleLine("  " .. c.title, #reward > 0 and table.concat(reward, "   ") or "-", 0.85, 0.85, 0.85, 0.4, 0.9, 0.5)
                 end
+                GameTooltip:AddLine(" ")
             end
         end
         GameTooltip:AddDoubleLine("After turn-ins", string.format("%d / %d", xp + pendingXP, mx), 0.7, 0.7, 0.7, 1, 1, 1)

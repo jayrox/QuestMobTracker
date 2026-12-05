@@ -171,6 +171,12 @@ print("--5 Questie API signal for a quest the game never messaged")
 for _,cb in ipairs(qcbs) do cb(7,nil,3) end
 print("--6 Questie says abandoned: ignored")
 for _,cb in ipairs(qcbs) do cb(8,nil,4) end
+print("--7 late signals at login for a quest from the last session: ignored")
+ev(f,"QUEST_TURNED_IN",99); for _,cb in ipairs(qcbs) do cb(99,nil,3) end
+ev(f,"CHAT_MSG_SYSTEM","Old Quest completed.")
+check("a turn-in for a quest not in the log this session is skipped", sawLine("skipped, not in the log this session"))
+print("--8 the same turn-in's late event a minute later: not counted twice")
+t0=t0+60; ev(f,"QUEST_TURNED_IN",5)
 count()
 local inHistory = false
 for _, h in ipairs(QuestMobTrackerDB.history) do if h.title == "Abandoned" then inHistory = true end end
