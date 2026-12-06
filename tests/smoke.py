@@ -96,6 +96,7 @@ function GetNumQuestLogRewards() return 0 end
 assert(load(io.open("QuestMobTracker.lua"):read("*a"),"@Q"))("QuestMobTracker",{})
 local f=frames[1]; local ev=f._s.OnEvent
 QuestMobTrackerDB=nil
+Minimap=stub(); Minimap.GetWidth=function() return 140 end
 ev(f,"ADDON_LOADED","QuestMobTracker"); ev(f,"QUEST_LOG_UPDATE")
 local s=QuestMobTrackerDB.quests.Feathers
 print("known:", s.known and next(s.known))
@@ -322,6 +323,62 @@ check("and it says how many", sawLine("Untracked 1 quest from other zones."))
 watched[74]=true; ev(f,"QUEST_WATCH_LIST_CHANGED"); ev(f,"QUEST_LOG_UPDATE"); flush()
 check("a quest tracked by hand afterwards stays during the visit", watched[74])
 QuestMobTrackerDB.untrackOtherZones=nil; C_SuperTrack=nil; watched[74]=nil
+GetRealZoneText=function() return "Badlands" end; ev(f,"ZONE_CHANGED_NEW_AREA")
+print("== /qmt turnins: a turn-in run around the world")
+check("before: yours and the zone's quests tracked, Questie on this zone", watched[71] and watched[72] and not watched[73]
+  and Questie.db.profile.trackerShowOnlyCurrentZoneQuests == true)
+SlashCmdList.QMT("turnins")
+check("with nothing complete it says so and doesn't start", sawLine("No completed quests in your log") and not QuestMobTrackerDB.turnInRun)
+C_QuestLog.IsComplete=function(id) return id==73 or id==74 end
+cap=1; C_QuestLog.GetNumQuestWatches=nWatched
+C_QuestLog.AddQuestWatch=function(id) if nWatched() < cap then watched[id]=true end end
+SlashCmdList.QMT("turnins")
+check("quests in progress are untracked, from every zone", not watched[70] and not watched[71] and not watched[72])
+check("completed ones are tracked, as many as the game allows", watched[73] and not watched[74])
+check("it says what it did", sawLine("Turn-in run: tracking 1 completed quest, untracked 2 in progress")
+  and sawLine("1 more couldn't be tracked"))
+check("Questie shows quests from every zone", Questie.db.profile.trackerShowOnlyCurrentZoneQuests == false)
+GetRealZoneText=function() return "Feralas" end; ev(f,"ZONE_CHANGED_NEW_AREA")
+check("zone tracking waits during the run", not watched[70] and not watched[71])
+local e7=table.remove(entries,7); watched[73]=nil; ev(f,"QUEST_LOG_UPDATE"); flush()   -- Mobs in Feralas handed in
+check("a hand-in makes room for the next one", watched[74])
+cap=10; local e8=table.remove(entries,7); watched[74]=nil; ev(f,"QUEST_LOG_UPDATE"); flush()   -- Done in Feralas handed in
+check("it ends by itself once nothing is left to hand in", not QuestMobTrackerDB.turnInRun and sawLine("Turn-in run done"))
+check("your quests are tracked again, and the zone's", watched[71] and watched[70])
+check("Questie's zone filter is back", Questie.db.profile.trackerShowOnlyCurrentZoneQuests == true)
+print("== stopping a turn-in run by hand")
+entries[7]=e7; entries[8]=e8; cap=10; ev(f,"QUEST_LOG_UPDATE"); flush()
+local before={}; for id in pairs(watched) do before[id]=true end
+SlashCmdList.QMT("turnins"); SlashCmdList.QMT("turnins")
+check("it says so", sawLine("Turn-in run stopped."))
+local same=true; for id in pairs(before) do if not watched[id] then same=false end end
+check("the quests tracked before are tracked again", same and not QuestMobTrackerDB.turnInRun)
+print("== the minimap button's right-click menu")
+local mm; for _,fr in ipairs(frames) do if rawget(fr,'_s') and rawget(fr,'_s').OnDragStart then mm=fr end end
+local items
+local function root() local r={}; function r:CreateTitle(t) items[#items+1]={text=t} end
+  function r:CreateCheckbox(t,get,set) items[#items+1]={text=t,fn=set} end
+  function r:CreateButton(t,fn) local it={text=t,fn=fn,enabled=true}; items[#items+1]=it
+    return {SetEnabled=function(_,v) it.enabled=v end} end
+  function r:CreateDivider() end; return r end
+local function menu() items={}; mm._s.OnClick(mm,"RightButton"); return items end
+local function find(prefix) for _,it in ipairs(items) do if it.text:sub(1,#prefix)==prefix then return it end end end
+MenuUtil={CreateContextMenu=function(owner,gen) gen(owner,root()) end}
+menu()
+local start=find("Start a turn-in run")
+check("it offers a turn-in run, with how many quests to hand in", start and start.text:find("(2 to hand in)",1,true) and start.enabled)
+check("and settings", find("Settings") ~= nil)
+start.fn()
+check("which starts the run", QuestMobTrackerDB.turnInRun ~= nil)
+menu()
+local stop=find("Stop the turn-in run")
+check("while a run is on it offers to stop it", stop ~= nil and not find("Start a turn-in run"))
+stop.fn()
+check("which stops it", QuestMobTrackerDB.turnInRun == nil)
+MenuUtil=nil
+C_QuestLog.IsComplete=function() return false end; C_QuestLog.GetNumQuestWatches=nil
+C_QuestLog.AddQuestWatch=function(id) watched[id]=true end
+watched[73]=nil; watched[74]=nil
 GetRealZoneText=function() return "Badlands" end; ev(f,"ZONE_CHANGED_NEW_AREA")
 print("== tracking the zone's quests without Questie")
 local savedQuestie, savedLoader = Questie, QuestieLoader

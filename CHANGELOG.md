@@ -2,6 +2,11 @@
 
 Versions follow [Semantic Versioning](https://semver.org): MAJOR.MINOR.PATCH.
 
+## 0.4.55
+
+- Turn-in runs (`/qmt turnins`, or the minimap menu): every completed quest in the log is tracked and every quest in progress untracked, from all zones, so the tracker lists only hand-ins. Questie's "current zone" filter and zone tracking pause meanwhile. The run ends by itself once nothing is left to hand in, then your tracked quests and zone settings come back.
+- Right-clicking the minimap button opens a menu: show the window, start or stop a turn-in run, and settings.
+
 ## 0.4.54
 
 - Fixed turn-ins counted at login without any being handed in. A turn-in now counts only for a quest that has been in the quest log since login, and only once, even when the game reports it again a minute later. Skipped ones show in `/qmt kills` and `/qmt trace`.

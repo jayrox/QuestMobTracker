@@ -1536,9 +1536,10 @@ end
 -- (plus, with Questie, quests from other zones with work there). Quests it tracked are untracked again once you're
 -- in a zone they don't belong to; quests you tracked yourself are left alone unless the game's limit on tracked
 -- quests leaves no room for this zone's (then the lowest-level ones go first, never the focused quest).
-local zoneFullWarned   -- the zone we last said was over the limit, so it's said once per visit
-local watchCap         -- how many quests the client lets you track, once it has refused one
-local strippedZone     -- the zone whose arrival last untracked other zones' quests: once per visit, so you can still track one by hand
+-- zt.fullWarned: the zone we last said was over the limit, so it's said once per visit
+-- zt.watchCap: how many quests the client lets you track, once it has refused one
+-- zt.stripped: the zone whose arrival last untracked other zones' quests: once per visit, so you can still track one by hand
+local zt = {}
 local function TrackZoneQuests()
     if not (db and db.trackZoneQuests) then return end
     if not (C_QuestLog and C_QuestLog.AddQuestWatch and C_QuestLog.GetQuestWatchType) then return end
@@ -1562,8 +1563,8 @@ local function TrackZoneQuests()
     end
     -- "Untrack quests from other zones": on arriving, untrack every quest that isn't this zone's, tracked by hand or
     -- not, except the focused one. Once per visit, so a quest you track by hand afterwards stays.
-    if db.untrackOtherZones and strippedZone ~= zone and C_QuestLog.RemoveQuestWatch then
-        strippedZone = zone
+    if db.untrackOtherZones and zt.stripped ~= zone and C_QuestLog.RemoveQuestWatch then
+        zt.stripped = zone
         local n = 0
         for _, q in ipairs(log) do
             if q.questId and not here[q.questId] and q.questId ~= focused and Watched(q.questId) then
@@ -1575,9 +1576,9 @@ local function TrackZoneQuests()
     end
     local Count = C_QuestLog.GetNumQuestWatches
     local function Full()
-        local max = type(MAX_WATCHABLE_QUESTS) == "number" and MAX_WATCHABLE_QUESTS or watchCap
+        local max = type(MAX_WATCHABLE_QUESTS) == "number" and MAX_WATCHABLE_QUESTS or zt.watchCap
         if max and Count then return Count() >= max end
-        return not Count and zoneFullWarned == zone   -- can't count: don't retry in a zone already found full
+        return not Count and zt.fullWarned == zone   -- can't count: don't retry in a zone already found full
     end
     -- add this zone's quests until the list is full; each refused add puts an error on screen, so stop at the first
     local function AddAll()
@@ -1592,7 +1593,7 @@ local function TrackZoneQuests()
                         auto[q.questId] = true
                     else
                         left[#left + 1] = q
-                        if Count then watchCap = Count() end   -- the client's limit, learned from its refusal
+                        if Count then zt.watchCap = Count() end   -- the client's limit, learned from its refusal
                     end
                 end
             end
@@ -1600,7 +1601,7 @@ local function TrackZoneQuests()
         return left
     end
     local left = AddAll()
-    if #left == 0 then zoneFullWarned = nil; return end
+    if #left == 0 then zt.fullWarned = nil; return end
     -- full: make room by untracking other zones' quests, lowest level first, only as many as this zone needs.
     -- The focused quest is never untracked.
     local others = {}
@@ -1624,12 +1625,12 @@ local function TrackZoneQuests()
         left = AddAll()
         print_("Untracked to make room for this zone's quests: " .. table.concat(dropped, ", ") .. ".")
     end
-    if #left > 0 and zoneFullWarned ~= zone then
-        zoneFullWarned = zone
+    if #left > 0 and zt.fullWarned ~= zone then
+        zt.fullWarned = zone
         print_(string.format("%d of this zone's quests couldn't be tracked: the game's limit on tracked quests is "
             .. "reached.", #left))
     elseif #left == 0 then
-        zoneFullWarned = nil
+        zt.fullWarned = nil
     end
 end
 
@@ -1692,6 +1693,7 @@ local function UpdateZonePause()
 end
 
 local function UpdateZone()
+    if db.turnInRun then pcall(zt.RunUpdate); return end   -- zone tracking waits until the run is over
     pcall(TrackZoneQuests)
     pcall(UpdateZonePause)
 end
@@ -1699,7 +1701,7 @@ end
 -- quest log updates come in bursts: look at the zone once they settle
 local zoneUpdateDue
 local function UpdateZoneSoon()
-    if zoneUpdateDue or not (QuestieZoneOnly() or db.trackZoneQuests) then return end
+    if zoneUpdateDue or not (QuestieZoneOnly() or db.trackZoneQuests or db.turnInRun) then return end
     zoneUpdateDue = true
     C_Timer.After(1, function() zoneUpdateDue = nil; UpdateZone() end)
 end
@@ -1712,6 +1714,94 @@ local function SetQuestieZoneOnly(on)
     if on then UpdateZone() end
     UpdateQuestieTracker()
     return true
+end
+
+-- Turn-in run (/qmt turnins): every completed quest in the log is tracked and every one in progress untracked, from
+-- all zones, so the tracker lists only hand-ins. Questie's "current zone only" filter is off meanwhile. Quests that
+-- complete during the run are tracked as they do. The run ends by itself once nothing is left to hand in, or with
+-- /qmt turnins again: then the quests you had tracked come back and zone tracking takes over again.
+-- Returns how many quests it tracked and how many the game's limit kept out.
+function zt.RunUpdate(starting)
+    local run = db.turnInRun
+    if not run then return 0, 0 end
+    local log = ReadQuestLog()
+    if #log == 0 then return 0, 0 end   -- the log can read empty while loading
+    local W = C_QuestLog
+    run.added = run.added or {}
+    if starting then   -- untrack first: the game caps how many quests can be watched
+        for _, q in ipairs(log) do
+            if q.questId and not q.complete and Watched(q.questId) then pcall(W.RemoveQuestWatch, q.questId) end
+        end
+    end
+    local done, n, refused = 0, 0, 0
+    for _, q in ipairs(log) do
+        if q.questId and q.complete then
+            done = done + 1
+            -- each one only once, so a quest you untrack yourself stays untracked; after one refusal, stop trying
+            -- until a hand-in makes room (each refused add puts an error on screen)
+            if not run.added[q.questId] and not Watched(q.questId) and refused == 0 then
+                pcall(W.AddQuestWatch, q.questId)
+            end
+            if Watched(q.questId) then
+                if not run.added[q.questId] then n = n + 1 end
+                run.added[q.questId] = true
+            elseif not run.added[q.questId] then
+                refused = refused + 1
+            end
+        end
+    end
+    if done == 0 and not starting then zt.EndRun("Turn-in run done: nothing left to hand in.") end
+    return n, refused
+end
+
+function zt.StartRun()
+    local W = C_QuestLog
+    if not (W and W.AddQuestWatch and W.RemoveQuestWatch and W.GetQuestWatchType) then
+        print_("Turn-in runs need the game's quest tracking functions, which this client doesn't have."); return
+    end
+    local any, tracked = false, {}
+    for _, q in ipairs(ReadQuestLog()) do
+        if q.questId then
+            if q.complete then any = true elseif Watched(q.questId) then tracked[#tracked + 1] = q.questId end
+        end
+    end
+    if not any then print_("No completed quests in your log to hand in."); return end
+    db.turnInRun = { tracked = tracked, zoneOnly = QuestieZoneOnly(), added = {} }
+    local p = QuestieProfile()
+    if p and db.turnInRun.zoneOnly then
+        p.trackerShowOnlyCurrentZoneQuests = false
+        db.zoneOnlyPaused = nil
+    end
+    local n, refused = zt.RunUpdate(true)
+    UpdateQuestieTracker()
+    print_(string.format("Turn-in run: tracking %d completed quest%s, untracked %d in progress. /qmt turnins again to stop.",
+        n, n == 1 and "" or "s", #tracked))
+    if refused > 0 then
+        print_(string.format("%d more couldn't be tracked: the game's limit on tracked quests is reached. They're added as you hand others in.", refused))
+    end
+end
+
+function zt.EndRun(msg)
+    local run = db.turnInRun
+    if not run then return end
+    db.turnInRun = nil
+    local W, inLog = C_QuestLog, {}
+    for _, q in ipairs(ReadQuestLog()) do if q.questId then inLog[q.questId] = true end end
+    -- back to how it was: the run's quests untracked, yours tracked again
+    for id in pairs(run.added or {}) do
+        if inLog[id] and Watched(id) then pcall(W.RemoveQuestWatch, id) end
+    end
+    for _, id in ipairs(run.tracked or {}) do
+        if inLog[id] and not Watched(id) then
+            pcall(W.AddQuestWatch, id)
+            if not Watched(id) then break end   -- the game's limit: the rest stay untracked
+        end
+    end
+    local p = QuestieProfile()
+    if p and run.zoneOnly then p.trackerShowOnlyCurrentZoneQuests = true end
+    UpdateZone()
+    UpdateQuestieTracker()
+    if msg then print_(msg) end
 end
 
 -- With Questie's tracker on current zone only, a quest filed under the zone you're in (its quest log header)
@@ -2963,14 +3053,14 @@ OpenConfig = function()
         .. "empty. With this on it lists every quest there instead, and goes back to this zone only in the next zone "
         .. "that has one.")
     trackCb = Check("ZoneTrack", "Track every quest in the zone", -280, function() return db.trackZoneQuests end,
-        function(v) db.trackZoneQuests = v; UpdateQuestieChecks(); if v then strippedZone = nil; UpdateZone() end end)
+        function(v) db.trackZoneQuests = v; UpdateQuestieChecks(); if v then zt.stripped = nil; UpdateZone() end end)
     Tip(trackCb, "Track every quest in the zone",
         "Tracks every quest of the zone you enter, and untracks them again when you leave. Quests you tracked "
         .. "yourself, and the quest you have focused, stay as they are, unless the game's limit on tracked quests is "
         .. "reached: then the lowest-level quests from other zones are untracked, only as many as this zone needs. With Questie it also tracks quests from other zones with an open objective "
         .. "or their hand-in there.", true)
     otherCb = Check("ZoneOther", "Untrack quests from other zones", -308, function() return db.untrackOtherZones end,
-        function(v) db.untrackOtherZones = v or nil; if v then strippedZone = nil; UpdateZone() end end, 34)
+        function(v) db.untrackOtherZones = v or nil; if v then zt.stripped = nil; UpdateZone() end end, 34)
     Tip(otherCb, "Untrack quests from other zones",
         "When you enter a zone, untracks every quest that isn't this zone's, including ones you tracked yourself, so "
         .. "only this zone's quests are tracked. The quest you have focused stays. A quest you track by hand afterwards "
@@ -3011,7 +3101,7 @@ RegisterOptions = function()
 end
 
 ---------------------------------------------------------------------------
--- Minimap button: click toggles the window, right-click opens settings, drag to move it round the minimap
+-- Minimap button: click toggles the window, right-click opens its menu (turn-in run, settings), drag to move it round the minimap
 ---------------------------------------------------------------------------
 local minimapBtn
 local function PlaceMinimapButton()
@@ -3036,9 +3126,25 @@ UpdateMinimapButton = function()
         ring:SetTexture("Interface\\Minimap\\MiniMap-TrackingBorder")
         ring:SetSize(53, 53); ring:SetPoint("TOPLEFT")
         minimapBtn:SetHighlightTexture("Interface\\Minimap\\UI-Minimap-ZoomButton-Highlight")
-        minimapBtn:SetScript("OnClick", function(_, button)
+        minimapBtn:SetScript("OnClick", function(self, button)
             if button == "RightButton" then
-                pcall(OpenConfig)
+                -- a small menu; without the game's menu API (older clients), straight to settings
+                if not (MenuUtil and MenuUtil.CreateContextMenu) then pcall(OpenConfig); return end
+                MenuUtil.CreateContextMenu(self, function(_, root)
+                    root:CreateTitle("Quest Mob Tracker")
+                    root:CreateCheckbox("Show the window", function() return ui:IsShown() end, function()
+                        db.hidden = ui:IsShown(); ui:SetShown(not db.hidden)
+                    end)
+                    if db.turnInRun then
+                        root:CreateButton("Stop the turn-in run", function() zt.EndRun("Turn-in run stopped.") end)
+                    else
+                        local b = root:CreateButton(completeCount > 0
+                            and string.format("Start a turn-in run (%d to hand in)", completeCount)
+                            or "Start a turn-in run (nothing to hand in)", function() zt.StartRun() end)
+                        if b and b.SetEnabled then b:SetEnabled(completeCount > 0) end
+                    end
+                    root:CreateButton("Settings", function() pcall(OpenConfig) end)
+                end)
             elseif ui:IsShown() then
                 db.hidden = true; ui:Hide()
             else
@@ -3059,7 +3165,9 @@ UpdateMinimapButton = function()
             GameTooltip:SetOwner(self, "ANCHOR_LEFT")
             GameTooltip:AddLine("Quest Mob Tracker", ACCENT[1], ACCENT[2], ACCENT[3])
             GameTooltip:AddLine("Click: show or hide the window", 0.8, 0.8, 0.8)
-            GameTooltip:AddLine("Right-click: settings", 0.8, 0.8, 0.8)
+            GameTooltip:AddLine((MenuUtil and MenuUtil.CreateContextMenu) and "Right-click: menu (turn-in run, settings)"
+                or "Right-click: settings", 0.8, 0.8, 0.8)
+            if db.turnInRun then GameTooltip:AddLine("Turn-in run in progress", 0.4, 0.9, 0.5) end
             GameTooltip:AddLine("Drag: move this button", 0.8, 0.8, 0.8)
             GameTooltip:Show()
         end)
@@ -3097,6 +3205,8 @@ SlashCmdList["QMT"] = function(input)
         Debug()
     elseif cmd == "zonedebug" then
         ZoneDebug()
+    elseif cmd == "turnins" or cmd == "turnin" then
+        if db.turnInRun then zt.EndRun("Turn-in run stopped.") else zt.StartRun() end
     elseif cmd == "kills" then
         local t, k = {}, {}
         print_("Quest Mob Tracker v" .. Version())
@@ -3143,7 +3253,7 @@ SlashCmdList["QMT"] = function(input)
             print_(string.format("%s: %s, %d kills, %d xp, %s", s.title, FormatTime(s.elapsed), k, x, Money(c)))
         end
     else
-        print_("/qmt show | hide | config | focus [quest] | scale <n> | alpha <n> | reset | history | kills | debug | trace")
+        print_("/qmt show | hide | config | focus [quest] | turnins | scale <n> | alpha <n> | reset | history | kills | debug | trace")
     end
     Refresh()
 end
