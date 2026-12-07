@@ -438,10 +438,28 @@ local function BuildUI()
     ns.ui.xpBar.mine:Hide()
     ns.ui.xpBar.prog = {}   -- one per quest in progress, after the green: its reward, coloured by how far along it is
     ns.ui.xpBar.div = {}
+    -- The bar's tooltips sit beside the window, on the side toward the middle of the screen, so they never cover the
+    -- bar's parts. Placed once when shown: moving a tooltip every frame left it blank on this client.
+    local function AnchorBeside(self)
+        GameTooltip:SetOwner(self, "ANCHOR_NONE")
+        local mx, my = ns.ui:GetCenter()
+        local sw, sh = UIParent:GetWidth(), UIParent:GetHeight()
+        if type(mx) ~= "number" or type(my) ~= "number" or type(sw) ~= "number" or type(sh) ~= "number" then
+            GameTooltip:SetOwner(self, "ANCHOR_TOP"); return
+        end
+        -- grow down from the window's top in the top half of the screen, up from its bottom in the bottom half
+        local v = my > sh / 2 and "TOP" or "BOTTOM"
+        if mx < sw / 2 then
+            GameTooltip:SetPoint(v .. "LEFT", ns.ui, v .. "RIGHT", 4, 0)
+        else
+            GameTooltip:SetPoint(v .. "RIGHT", ns.ui, v .. "LEFT", -4, 0)
+        end
+        if GameTooltip.SetClampedToScreen then GameTooltip:SetClampedToScreen(true) end   -- a long list still stays on screen
+    end
     local function ShowXPTooltip(self)
         local xp, mx = UnitXP("player"), UnitXPMax("player")
         if not mx or mx <= 0 then return end
-        GameTooltip:SetOwner(self, "ANCHOR_TOP")
+        AnchorBeside(self)
         GameTooltip:AddLine("Level " .. (UnitLevel("player") or "?") .. " progress", 1, 0.82, 0)
         GameTooltip:AddDoubleLine("Current", string.format("%d / %d (%.0f%%)", xp, mx, xp / mx * 100), 0.4, 0.7, 1, 1, 1, 1)
         GameTooltip:AddDoubleLine("Completed quests", string.format("+%d (%.0f%%)", ns.pendingXP, ns.pendingXP / mx * 100), 0.4, 0.9, 0.5, 1, 1, 1)
@@ -525,7 +543,7 @@ local function BuildUI()
     -- Alt tooltip: one quest's details
     local function ShowSegmentTooltip(self, g)
         local s = ns.db.quests[g.title]
-        GameTooltip:SetOwner(self, "ANCHOR_TOP")
+        AnchorBeside(self)
         GameTooltip:AddLine(g.title, 1, 0.82, 0)
         if s and s.zone then GameTooltip:AddLine(s.zone, 0.62, 0.64, 0.7) end
         if g.progress then

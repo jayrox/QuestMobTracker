@@ -2,6 +2,10 @@
 
 Versions follow [Semantic Versioning](https://semver.org): MAJOR.MINOR.PATCH.
 
+## 0.4.57
+
+- The level bar's tooltips open beside the window, on the side toward the middle of the screen, so they no longer cover the bar while you hover its parts.
+
 ## 0.4.56
 
 - Some clean-up and refactoring behind the scenes. Nothing changes in game.
