@@ -595,6 +595,32 @@ sl._s.OnValueChanged(sl, 1.23)
 print("slider ok")
 check("settings window opens and toggles", #UISpecialFrames == 1)
 check("turn-ins counted (4 completed)", sawLine("Kills counted by:") and sawLine("turn-ins=4"))
+print("== clicking the hand-in to mark it")
+local savedL, pin, tt = QuestieLoader
+QuestieLoader={ImportModule=function(_,m)
+  if m=="QuestieDB" then return {QueryQuestSingle=function(id,k) return k=="finishedBy" and {{555}} or nil end,
+    QueryNPCSingle=function(id,k) if k=="name" then return "Theldurin the Lost" end return {[3]={{51.2,76.8}}} end} end
+  if m=="ZoneDB" then return {GetUiMapIdByAreaId=function() return 1418 end} end end}
+C_Map={GetMapInfo=function() return {name="Badlands",parentMapID=0} end, SetUserWaypoint=function(p) pin=p end}
+UiMapPoint={CreateFromCoordinates=function(m,x,y) return {m=m,x=x,y=y} end}
+TomTom={AddWaypoint=function(self,m,x,y,o) tt={m,x,y,o.title}; return tt end, RemoveWaypoint=function() end}
+local d=ns.QuestDestination(4321)
+check("the hand-in has a map point", d and d:find("Theldurin") and ns.HasHandInPoint(4321))
+ns.SetHandInWaypoint(4321, "Yagyin's Digest")
+check("it pins the world map", pin and pin.m==1418 and math.abs(pin.x-0.512)<1e-6 and math.abs(pin.y-0.768)<1e-6)
+check("and sets a TomTom arrow", tt and tt[1]==1418 and tt[4]=="Theldurin the Lost (Yagyin's Digest)")
+check("and says so", sawLine("TomTom arrow and map pin set for Theldurin the Lost, 51.2, 76.8."))
+TomTom=nil; local superPin
+C_SuperTrack={GetSuperTrackedQuestID=function() return superPin and 0 or 72 end,
+  SetSuperTrackedUserWaypoint=function(v) superPin=v end, IsSuperTrackingUserWaypoint=function() return superPin end}
+ns.SetHandInWaypoint(4321, "Yagyin's Digest")
+check("without TomTom, the game's arrow points at the pin", superPin == true and sawLine("map pin and arrow set for Theldurin"))
+check("and the quest still counts as focused", ns.SuperTrackedId() == 4321)
+GetCVarBool=function(k) return false end; ns.SetHandInWaypoint(4321, "Yagyin's Digest"); GetCVarBool=nil
+check("with the game's navigation off, it says how to turn it on", sawLine("/console showInGameNavigation 1"))
+superPin=false
+check("until you focus something else", ns.SuperTrackedId() == 72)
+QuestieLoader=savedL; C_Map=nil; UiMapPoint=nil; C_SuperTrack=nil
 if #failures > 0 then error(#failures .. " check(s) failed") end
 realprint("all checks passed")
 ''')

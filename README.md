@@ -14,7 +14,7 @@ Questie is optional. If installed, its database is used to list the mobs and obj
 
 - Kills, drops, XP, gold and time for the quest in focus, plus a per-source table.
 - The quest's objectives, coloured from red to green as they near completion. Kill, item, object and reputation objectives are tracked.
-- Quests with nothing to count, such as escort and "speak with" quests, show their objective text instead. Any completed quest also shows where to hand it in, when Questie has it.
+- Quests with nothing to count, such as escort and "speak with" quests, show their objective text instead. Any completed quest also shows where to hand it in, when Questie has it. Click that box to put a pin on the world map there, with an arrow to it: TomTom's if it's installed, otherwise the game's own (it needs the game's in-game navigation on: `/console showInGameNavigation 1`).
 - The time left on timed quests, in amber and then red in the last five minutes. It stays up until the quest is handed in.
 - Fishing quests, like Nat Pagle's: each catch counts at the fishing spot you're at, and the quest fish land on their own spot. The tile and table read "Catches" while you fish.
 - Items that are made by using another item, like turning an Untested sample into an Acceptable one, are tied back to the mobs that dropped the first item.

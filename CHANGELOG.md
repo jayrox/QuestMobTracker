@@ -2,6 +2,10 @@
 
 Versions follow [Semantic Versioning](https://semver.org): MAJOR.MINOR.PATCH.
 
+## 0.4.61
+
+- Click the hand-in box of a completed quest to mark where it's handed in: a pin on the world map, with an arrow to it. The arrow is TomTom's when TomTom is installed, otherwise the game's own; the window stays on the quest while it points there. If the game's in-game navigation is off, chat says how to turn it on.
+
 ## 0.4.60
 
 - The quest focused in the game's tracker stays tracked during a turn-in run, including one you focus during the run.

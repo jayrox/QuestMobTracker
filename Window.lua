@@ -232,6 +232,13 @@ ns.Refresh = function()
         objBlock = math.max(-14, math.ceil(ns.ui.cardTitle:GetStringHeight()) + subH + 24 - 46) + timerH
     end
     ns.ui.card:SetHeight(46 + objBlock + destH)
+    -- clickable while it shows a hand-in we have a map point for
+    local dest = s and s.destination and (showDest or objectiveText) and ns.HasHandInPoint(s.questId) and s or nil
+    if ns.ui.card.qmtDest ~= dest then
+        ns.ui.card.qmtDest = dest
+        ns.ui.card:EnableMouse(dest and true or false)
+        if not dest and GameTooltip:GetOwner() == ns.ui.card then GameTooltip:Hide() end
+    end
     ns.ui.cardTitle:ClearAllPoints(); ns.ui.cardTitle:SetPoint("TOPLEFT", 14, objectiveText and (-9 - timerH) or (-9 - objBlock))
     ns.ui.cardSub:ClearAllPoints()
     if objectiveText then ns.ui.cardSub:SetPoint("TOPLEFT", ns.ui.cardTitle, "BOTTOMLEFT", 0, -6)

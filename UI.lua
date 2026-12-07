@@ -316,6 +316,24 @@ local function BuildUI()
     ns.ui.cardTitle = Text(ns.ui.card, "GameFontHighlight"); ns.ui.cardTitle:SetPoint("TOPLEFT", 14, -9)
     ns.ui.cardSub = Text(ns.ui.card, "GameFontNormalSmall"); ns.ui.cardSub:SetPoint("TOPLEFT", 14, -26)
     ns.ui.cardSub:SetTextColor(0.62, 0.64, 0.7)
+    -- with a hand-in location showing, a click puts a waypoint on it (Window.lua turns the mouse on then)
+    ns.ui.card:SetScript("OnMouseUp", function(self, button)
+        local s = self.qmtDest
+        if self.qmtDragged then self.qmtDragged = nil; return end
+        if button == "LeftButton" and s then ns.SetHandInWaypoint(s.questId, s.title) end
+    end)
+    ns.ui.card:RegisterForDrag("LeftButton")   -- dragging it still moves the window
+    ns.ui.card:SetScript("OnDragStart", function(self) self.qmtDragged = true; if not ns.db.locked then ns.ui:StartMoving() end end)
+    ns.ui.card:SetScript("OnDragStop", function() ns.ui:GetScript("OnDragStop")(ns.ui) end)
+    ns.ui.card:SetScript("OnEnter", function(self)
+        if not self.qmtDest then return end
+        GameTooltip:SetOwner(self, "ANCHOR_TOP")
+        GameTooltip:AddLine("Click to mark the hand-in")
+        GameTooltip:AddLine(TomTom and "Puts a pin on the world map and a TomTom arrow."
+            or "Puts a pin on the world map, with the game's arrow pointing to it.", 1, 1, 1, true)
+        GameTooltip:Show()
+    end)
+    ns.ui.card:SetScript("OnLeave", function() GameTooltip:Hide() end)
     ns.ui.cardDest = Text(ns.ui.card, "GameFontNormalSmall")   -- "Hand in: ..." under cardSub once a quest is complete
     ns.ui.cardDest:SetTextColor(0.62, 0.64, 0.7); ns.ui.cardDest:SetWordWrap(true); ns.ui.cardDest:Hide()
     ns.ui.cardTimer = Text(ns.ui.card, "GameFontNormalSmall"); ns.ui.cardTimer:SetPoint("TOPLEFT", 14, -9)

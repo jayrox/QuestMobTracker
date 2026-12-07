@@ -147,7 +147,7 @@ end
 
 -- Optional (Questie): where the quest is handed in, as "Name" and a second line "Continent, Zone · x, y". Cached; a failed lookup
 -- (database not ready, or no spawn data) is retried after 30s.
-local destCache, destFailedAt = {}, {}
+local destCache, destFailedAt, destPoint = {}, {}, {}   -- destPoint: questId -> {map=, x=, y=, name=} (x, y 0-1)
 local function QuestDestination(questId)
     if not questId or not QuestieLoader or not QuestieLoader.ImportModule then return nil end
     if destCache[questId] then return destCache[questId] end
@@ -186,6 +186,7 @@ local function QuestDestination(questId)
                     parts[#parts + 1] = (continent and (continent .. ", ") or "") .. info.name
                 end
                 parts[#parts + 1] = string.format("%.1f, %.1f", pt[1], pt[2])
+                if mapId then destPoint[questId] = { map = mapId, x = pt[1] / 100, y = pt[2] / 100, name = name } end
             end
         end
         return parts[1] .. (parts[2] and ("\n" .. table.concat(parts, "  ·  ", 2)) or "")
@@ -193,6 +194,52 @@ local function QuestDestination(questId)
     if ok and text then destCache[questId] = text; return text end
     destFailedAt[questId] = GetTime()
 end
+
+-- Puts a pin on the world map at where the quest is handed in, with an arrow: TomTom's when it's loaded, otherwise the
+-- game's own, by focusing the pin. While the game's arrow points at it, the quest still counts as focused (ns.pinQuestId).
+local lastTomTom
+local function SetHandInWaypoint(questId, title)
+    local p = questId and destPoint[questId]
+    if not p then return false end
+    local did = {}
+    if TomTom and TomTom.AddWaypoint then
+        pcall(function()
+            if lastTomTom and TomTom.RemoveWaypoint then TomTom:RemoveWaypoint(lastTomTom) end
+            lastTomTom = nil
+            lastTomTom = TomTom:AddWaypoint(p.map, p.x, p.y, { title = p.name .. (title and (" (" .. title .. ")") or ""),
+                from = "Quest Mob Tracker", persistent = false, minimap = true, world = true })
+        end)
+        if lastTomTom then did[#did + 1] = "TomTom arrow" end
+    end
+    if C_Map and C_Map.SetUserWaypoint and UiMapPoint and UiMapPoint.CreateFromCoordinates then
+        local ok = pcall(function()
+            if C_Map.CanSetUserWaypointOnMap and not C_Map.CanSetUserWaypointOnMap(p.map) then error("no pins on this map") end
+            C_Map.SetUserWaypoint(UiMapPoint.CreateFromCoordinates(p.map, p.x, p.y))
+        end)
+        if ok then
+            did[#did + 1] = "map pin"
+            if did[1] ~= "TomTom arrow" and C_SuperTrack and C_SuperTrack.SetSuperTrackedUserWaypoint then
+                ns.pinQuestId = questId
+                if pcall(C_SuperTrack.SetSuperTrackedUserWaypoint, true) then
+                    did[#did] = "map pin and arrow"
+                    -- the game's arrow only shows with its in-game navigation setting on, which can be off
+                    local get = (C_CVar and C_CVar.GetCVarBool) or GetCVarBool
+                    local okNav, on = pcall(get, "showInGameNavigation")
+                    if okNav and on == false then
+                        print_("The game's arrow is hidden: turn on in-game navigation with /console showInGameNavigation 1")
+                    end
+                end
+            end
+        end
+    end
+    if #did == 0 then
+        print_("Couldn't place a waypoint: this client has no map pins, and TomTom isn't loaded.")
+    else
+        print_(string.format("%s set for %s, %.1f, %.1f.", table.concat(did, " and "), p.name, p.x * 100, p.y * 100))
+    end
+    return #did > 0
+end
+local function HasHandInPoint(questId) return questId and destPoint[questId] ~= nil end
 
 -- The quest's objective description ("Speak with X at Y"), for quests whose log shows no objective rows.
 -- Needs the quest selected in the log, so the selection is put back; cached per quest.
@@ -642,3 +689,4 @@ ns.completedQuests, ns.inProgress, ns.login, ns.dbg, ns.Dbg = completedQuests, i
 ns.titleById, ns.CountTurnIn, ns.QuestRewardSeen, ns.TimeLeft, ns.WINDOWS = titleById, CountTurnIn, QuestRewardSeen, TimeLeft, WINDOWS
 ns.CRAFTED, ns.recentChatItem, ns.OnWindowEvent, ns.WindowSource, ns.CreditOther = CRAFTED, recentChatItem, OnWindowEvent, WindowSource, CreditOther
 ns.ArchiveSession, ns.ScanQuests, ns.Debug = ArchiveSession, ScanQuests, Debug
+ns.SetHandInWaypoint, ns.HasHandInPoint, ns.QuestDestination = SetHandInWaypoint, HasHandInPoint, QuestDestination

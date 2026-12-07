@@ -4,8 +4,15 @@ local _, ns = ...
 local Notice, print_, ReadQuestLog = ns.Notice, ns.print_, ns.ReadQuestLog
 
 local function SuperTrackedId()
-    if C_SuperTrack and C_SuperTrack.GetSuperTrackedQuestID then return C_SuperTrack.GetSuperTrackedQuestID() end
-    if GetSuperTrackedQuestID then return GetSuperTrackedQuestID() end
+    local id
+    if C_SuperTrack and C_SuperTrack.GetSuperTrackedQuestID then id = C_SuperTrack.GetSuperTrackedQuestID()
+    elseif GetSuperTrackedQuestID then id = GetSuperTrackedQuestID() end
+    -- while the game's arrow points at a hand-in pin we placed, that quest counts as the focused one
+    if (not id or id == 0) and ns.pinQuestId and C_SuperTrack and C_SuperTrack.IsSuperTrackingUserWaypoint
+        and C_SuperTrack.IsSuperTrackingUserWaypoint() then
+        return ns.pinQuestId
+    end
+    return id
 end
 
 -- Questie's tracker setting "Only Show Quests In Current Zone": read, and switched from our settings or /qmt zone.
