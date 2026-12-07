@@ -351,6 +351,11 @@ GetRealZoneText=function() return "Feralas" end; ev(f,"ZONE_CHANGED_NEW_AREA")
 check("zone tracking waits during the run", not watched[70] and not watched[71])
 local e7=table.remove(entries,7); watched[73]=nil; ev(f,"QUEST_LOG_UPDATE"); flush()   -- Mobs in Feralas handed in
 check("a hand-in makes room for the next one", watched[74])
+watched[70]=true; ev(f,"QUEST_LOG_UPDATE"); flush()   -- the game tracks a quest again on progress
+check("a quest in progress tracked again during the run is untracked", not watched[70])
+QuestMobTrackerDB.runLetTrack=true; watched[70]=true; ev(f,"QUEST_LOG_UPDATE"); flush()
+check("with the setting off, it stays tracked", watched[70])
+QuestMobTrackerDB.runLetTrack=nil; watched[70]=nil
 cap=10; local e8=table.remove(entries,7); watched[74]=nil; ev(f,"QUEST_LOG_UPDATE"); flush()   -- Done in Feralas handed in
 check("it ends by itself once nothing is left to hand in", not QuestMobTrackerDB.turnInRun and sawLine("Turn-in run done"))
 check("your quests are tracked again, and the zone's", watched[71] and watched[70])

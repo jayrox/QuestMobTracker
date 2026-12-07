@@ -2,6 +2,10 @@
 
 Versions follow [Semantic Versioning](https://semver.org): MAJOR.MINOR.PATCH.
 
+## 0.4.58
+
+- Turn-in runs keep quests in progress out of the tracker for the whole run: the game and Questie track a quest again when you accept it or make progress on it, and those are now untracked again. They come back when the run ends. A new setting, "Turn-in runs: keep quests in progress off", turns this off.
+
 ## 0.4.57
 
 - The level bar's tooltips open beside the window, on the side toward the middle of the screen, so they no longer cover the bar while you hover its parts.

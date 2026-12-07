@@ -278,9 +278,16 @@ function zt.RunUpdate(starting)
     if #log == 0 then return 0, 0 end   -- the log can read empty while loading
     local W = C_QuestLog
     run.added = run.added or {}
-    if starting then   -- untrack first: the game caps how many quests can be watched
-        for _, q in ipairs(log) do
-            if q.questId and not q.complete and Watched(q.questId) then pcall(W.RemoveQuestWatch, q.questId) end
+    -- untrack quests in progress first: the game caps how many quests can be watched. The game and Questie track a
+    -- quest again when you accept it or make progress on it; unless the settings allow that, those are untracked
+    -- again on later updates too, and come back when the run ends.
+    run.tracked = run.tracked or {}
+    local had = {}
+    for _, id in ipairs(run.tracked) do had[id] = true end
+    for _, q in ipairs(log) do
+        if (starting or not ns.db.runLetTrack) and q.questId and not q.complete and Watched(q.questId) then
+            pcall(W.RemoveQuestWatch, q.questId)
+            if not had[q.questId] then had[q.questId] = true; run.tracked[#run.tracked + 1] = q.questId end
         end
     end
     local done, n, refused = 0, 0, 0

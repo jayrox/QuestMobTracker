@@ -22,7 +22,7 @@ local config
 ns.OpenConfig = function()
     if config then config:SetShown(not config:IsShown()); return end
     config = CreateFrame("Frame", "QMTConfig", UIParent, BackdropTemplateMixin and "BackdropTemplate" or nil)
-    config:SetSize(300, 402)
+    config:SetSize(300, 430)
     config:SetPoint("CENTER")
     config:SetFrameStrata("DIALOG")
     config:SetMovable(true); config:EnableMouse(true); config:SetClampedToScreen(true)
@@ -140,6 +140,13 @@ ns.OpenConfig = function()
         "When you enter a zone, untracks every quest that isn't this zone's, including ones you tracked yourself, so "
         .. "only this zone's quests are tracked. The quest you have focused stays. A quest you track by hand afterwards "
         .. "stays until you enter another zone.", true)
+    local runCb = Check("RunStrict", "Turn-in runs: keep quests in progress off", -336,
+        function() return not ns.db.runLetTrack end,
+        function(v) ns.db.runLetTrack = (not v) or nil; if v and ns.db.turnInRun then UpdateZone() end end)
+    Tip(runCb, "Turn-in runs: keep quests in progress off",
+        "During a turn-in run, the game and Questie track a quest again when you accept it or make progress on it. "
+        .. "With this on, those are untracked again so the tracker lists only hand-ins, including any quest in "
+        .. "progress you track by hand. Either way, the quests you had tracked come back when the run ends.", true)
     zoneCb:SetScript("OnShow", UpdateQuestieChecks)   -- Questie's setting may have changed in its own options
     UpdateQuestieChecks()
 
