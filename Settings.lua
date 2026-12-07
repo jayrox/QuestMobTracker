@@ -287,6 +287,13 @@ SlashCmdList["QMT"] = function(input)
         Debug()
     elseif cmd == "zonedebug" then
         ZoneDebug()
+    elseif cmd == "party" then
+        ns.party.Report()
+    elseif cmd == "partytest" then
+        ns.partyDemo = not ns.partyDemo or nil
+        print_(ns.partyDemo and "Party preview on: four made-up party members on the shown quest (a mage partway, a paladin done, a priest who turned it in, a rogue still on the quest before it). /qmt partytest again to stop."
+            or "Party preview off.")
+        ns.Refresh()
     elseif cmd == "turnins" or cmd == "turnin" then
         if ns.db.turnInRun then zt.EndRun("Turn-in run stopped.") else zt.StartRun() end
     elseif cmd == "kills" then
@@ -335,7 +342,7 @@ SlashCmdList["QMT"] = function(input)
             print_(string.format("%s: %s, %d kills, %d xp, %s", s.title, FormatTime(s.elapsed), k, x, Money(c)))
         end
     else
-        print_("/qmt show | hide | config | focus [quest] | turnins | scale <n> | alpha <n> | reset | history | kills | debug | trace")
+        print_("/qmt show | hide | config | focus [quest] | turnins | scale <n> | alpha <n> | reset | history | kills | debug | trace | party | partytest")
     end
     ns.Refresh()
 end

@@ -13,6 +13,352 @@ local function InCurrentZone(s)
     return zone and zone ~= "" and s.zone == zone
 end
 
+local Version, print_ = ns.Version, ns.print_
+
+-- Party members on the shown quest ----------------------------------------------------------------------------------
+-- Questie shares party members' objective counts when they run it too. Party members running this addon also answer
+-- whether they have the quest, have turned it in before, or never had it (the game can't tell us that about others).
+local party = { hist = {}, asked = {}, ver = {} }   -- hist: name -> questId -> "L" in log, "D" turned in, "N" never
+                                                    -- ver: name -> their Quest Mob Tracker version
+local PREFIX = "QuestMobTrk"
+local function QuestState(id)
+    local idx = (C_QuestLog and C_QuestLog.GetLogIndexForQuestID and C_QuestLog.GetLogIndexForQuestID(id))
+        or (GetQuestLogIndexByID and GetQuestLogIndexByID(id))
+    if idx and idx > 0 then return "L" end
+    local done = (C_QuestLog and C_QuestLog.IsQuestFlaggedCompleted and C_QuestLog.IsQuestFlaggedCompleted(id))
+        or (IsQuestFlaggedCompleted and IsQuestFlaggedCompleted(id))
+    return done and "D" or "N"
+end
+local function Send(msg)
+    local send = C_ChatInfo and C_ChatInfo.SendAddonMessage or SendAddonMessage
+    if send and IsInGroup and IsInGroup() and not (IsInRaid and IsInRaid()) then pcall(send, PREFIX, msg, "PARTY") end
+end
+-- ask the party about a quest, at most once a minute per quest (and again when the party changes)
+-- Messages, each with the sender's version last: "A:<quest>:<ver>" asks about a quest, "R:<quest>:<L|D|N>:<ver>"
+-- answers; "H:0:<ver>" says hello (from /qmt party), answered with "V:0:<ver>".
+local function AskParty(id)
+    if not id or (party.asked[id] and GetTime() - party.asked[id] < 60) then return end
+    party.asked[id] = GetTime()
+    Send("A:" .. id .. ":" .. Version())
+end
+party.frame = CreateFrame("Frame")
+if C_ChatInfo and C_ChatInfo.RegisterAddonMessagePrefix then pcall(C_ChatInfo.RegisterAddonMessagePrefix, PREFIX)
+elseif RegisterAddonMessagePrefix then pcall(RegisterAddonMessagePrefix, PREFIX) end
+pcall(party.frame.RegisterEvent, party.frame, "CHAT_MSG_ADDON")
+pcall(party.frame.RegisterEvent, party.frame, "GROUP_ROSTER_UPDATE")
+party.frame:SetScript("OnEvent", function(_, event, prefix, msg, _, sender)
+    if event == "GROUP_ROSTER_UPDATE" then party.asked = {}; return end
+    if prefix ~= PREFIX or type(msg) ~= "string" or type(sender) ~= "string" then return end
+    local name = Ambiguate and Ambiguate(sender, "none") or sender:match("^[^-]+")
+    if name == UName("player") then return end
+    local kind, id, rest = msg:match("^(%a):(%d+):?(.*)$")
+    id = tonumber(id)
+    if not id then return end
+    local state, ver = rest:match("^(%a):(.+)$")
+    if rest:match("^%a$") then state = rest elseif not state then ver = rest ~= "" and rest or nil end
+    if ver and ver:find("^[%w%.%-]+$") and party.ver[name] ~= ver then
+        party.ver[name] = ver
+        if ns.Refresh then ns.Refresh() end
+    end
+    if kind == "H" then
+        Send("V:0:" .. Version())
+    elseif kind == "A" then
+        local ok, st = pcall(QuestState, id)
+        if ok then Send("R:" .. id .. ":" .. st .. ":" .. Version()) end
+    elseif kind == "R" and (state == "L" or state == "D" or state == "N") then
+        party.hist[name] = party.hist[name] or {}
+        if party.hist[name][id] ~= state then
+            party.hist[name][id] = state
+            if ns.Refresh then ns.Refresh() end
+        end
+    end
+end)
+
+-- The quests that lead to this one (Questie's pre-quests), nearest first, up to three steps back: a party member
+-- on one of them is behind you on the chain. Cached; nil without Questie.
+local chainCache = {}
+local function EarlierQuests(questId)
+    if chainCache[questId] then return chainCache[questId] end
+    local list, seen = {}, { [questId] = true }
+    local ok = pcall(function()
+        local DB = QuestieLoader:ImportModule("QuestieDB")
+        local level = { questId }
+        for _ = 1, 3 do
+            local nextLevel = {}
+            for _, id in ipairs(level) do
+                for _, key in ipairs({ "preQuestSingle", "preQuestGroup" }) do
+                    for _, pre in ipairs(DB.QueryQuestSingle(id, key) or {}) do
+                        pre = math.abs(pre)
+                        if not seen[pre] and #list < 12 then
+                            seen[pre] = true
+                            list[#list + 1] = { id = pre, name = DB.QueryQuestSingle(pre, "name") or ("quest " .. pre) }
+                            nextLevel[#nextLevel + 1] = pre
+                        end
+                    end
+                end
+            end
+            level = nextLevel
+        end
+    end)
+    if ok then chainCache[questId] = list end
+    return list
+end
+
+-- Returns per party member { name=, r=, g=, b=, objs= (Questie's, or nil), frac=, done=, behind=, turnedIn=, none= }
+-- /qmt partytest: four made-up party members, one of each kind, to see the dots without a party
+local function DemoParty(s)
+    local function C(cls, r, g, b)
+        local c = RAID_CLASS_COLORS and RAID_CLASS_COLORS[cls]
+        if c then return c.r, c.g, c.b end
+        return r, g, b
+    end
+    local n = math.max(1, #(s.objectives or {}))
+    local function Objs(f)
+        local t = {}
+        for i = 1, n do
+            local need = tonumber((((s.objectives or {})[i] or {}).text or ""):match("%d+/(%d+)")) or 8
+            local have = f(i, need)
+            t[i] = { fulfilled = have, required = need, finished = have >= need }
+        end
+        return t
+    end
+    local out = {}
+    local r, g, b = C("MAGE", 0.25, 0.78, 0.92)
+    out[1] = { name = "Frostia", r = r, g = g, b = b, qmt = Version(), questie = true,
+        objs = Objs(function(i, need) return math.max(0, math.min(need, math.floor(need * 0.4))) end) }
+    r, g, b = C("PALADIN", 0.96, 0.55, 0.73)
+    out[2] = { name = "Lightbringa", r = r, g = g, b = b, done = true, questie = true, objs = Objs(function(_, need) return need end) }
+    r, g, b = C("PRIEST", 1, 1, 1)
+    out[3] = { name = "Mendwell", r = r, g = g, b = b, turnedIn = true, qmt = Version() }
+    r, g, b = C("ROGUE", 1, 0.96, 0.41)
+    local before = s.questId and EarlierQuests(s.questId)[1]
+    out[4] = { name = "Shadowstep", r = r, g = g, b = b, none = true, behind = before and before.name or "the quest before this one" }
+    for _, p in ipairs(out) do
+        if p.objs then
+            local have, need = 0, 0
+            for _, o in ipairs(p.objs) do have = have + o.fulfilled; need = need + o.required end
+            p.frac = need > 0 and have / need or 0
+        end
+    end
+    return out
+end
+
+-- whether Questie has shared any quest of this member's (its own list of party members isn't reachable)
+function party.QuestieShares(full, short)
+    local found = false
+    pcall(function()
+        for _, players in pairs(QuestieLoader:ImportModule("QuestieComms").remoteQuestLogs or {}) do
+            if (full and players[full]) or (short and players[short]) then found = true; return end
+        end
+    end)
+    return found
+end
+
+-- what a member runs, for the tooltip and /qmt party
+function party.AddonsText(p)
+    if p.qmt and p.questie then return "Quest Mob Tracker " .. p.qmt .. " · Questie" end
+    if p.qmt then return "Quest Mob Tracker " .. p.qmt .. " · no Questie data" end
+    if p.questie then return "Questie · no Quest Mob Tracker" end
+    return "No Quest Mob Tracker or Questie"
+end
+
+local function PartyOnQuest(s)
+    local out = {}
+    if ns.partyDemo and s then return DemoParty(s) end
+    if not (s and s.questId) or not (UnitExists and GetNumGroupMembers and not (IsInRaid and IsInRaid())) then return out end
+    AskParty(s.questId)
+    local all = {}
+    pcall(function() all = QuestieLoader:ImportModule("QuestieComms").remoteQuestLogs or {} end)
+    local logs = all[s.questId]
+    local earlier = EarlierQuests(s.questId)
+    for i = 1, math.min(2, #earlier) do AskParty(earlier[i].id) end   -- the nearest ones, for copies of this addon
+    for i = 1, 4 do
+        local unit = "party" .. i
+        if UnitExists(unit) then
+            local full = GetUnitName and GetUnitName(unit, true)
+            local short = UName(unit) or full
+            local objs = logs and ((full and logs[full]) or (short and logs[short]))
+            local said = short and party.hist[short] and party.hist[short][s.questId]
+            local qmt, questie = short and party.ver[short], objs ~= nil or party.QuestieShares(full, short)
+            local on = objs ~= nil or said == "L"
+            if not on and said == nil then
+                local ok, v = pcall(function()
+                    if C_QuestLog and C_QuestLog.IsUnitOnQuest then return C_QuestLog.IsUnitOnQuest(unit, s.questId) end
+                    local idx = GetQuestLogIndexByID and GetQuestLogIndexByID(s.questId)
+                    if idx and idx > 0 and IsUnitOnQuest then return IsUnitOnQuest(idx, unit) end
+                end)
+                on = ok and v and v ~= 0
+            end
+            if short then
+                local _, cls = UnitClass(unit)
+                local c = (C_ClassColor and C_ClassColor.GetClassColor and cls and C_ClassColor.GetClassColor(cls))
+                    or (RAID_CLASS_COLORS and cls and RAID_CLASS_COLORS[cls]) or { r = 0.8, g = 0.8, b = 0.8 }
+                local p = { name = short, r = c.r, g = c.g, b = c.b, objs = objs, turnedIn = not on and said == "D",
+                    none = not on and said ~= "D", qmt = qmt, questie = questie }
+                if objs then
+                    p.done = next(objs) ~= nil
+                    local have, need = 0, 0
+                    for _, o in pairs(objs) do
+                        if not o.finished then p.done = false end
+                        have = have + math.min(o.fulfilled or 0, o.required or 0); need = need + (o.required or 0)
+                    end
+                    p.frac = need > 0 and have / need or (p.done and 1 or 0)
+                elseif p.none then
+                    -- not on it: still on a quest that leads here?
+                    for _, q in ipairs(earlier) do
+                        local l = all[q.id]
+                        local h = party.hist[short] and party.hist[short][q.id]
+                        if (l and ((full and l[full]) or l[short])) or h == "L" then p.behind = q.name; break end
+                    end
+                end
+                out[#out + 1] = p
+            end
+        end
+    end
+    return out
+end
+
+-- The tooltip's lines are shared with every other tooltip, so a line made small here is put back on leaving
+local smallLines, pendingSmall = {}, {}   -- smallLines: font string -> its own font, to put back
+local function RestoreTooltipFonts()
+    for fs, f in pairs(smallLines) do fs:SetFont(f[1], f[2], f[3]) end
+    smallLines = {}
+end
+-- the game sets each line's font again when the tooltip is shown, so the size is changed after Show (ShowSmallLines)
+local function AddSmallLine(text, r, g, b)
+    GameTooltip:AddLine(text, r, g, b)
+    local n = GameTooltip.NumLines and GameTooltip:NumLines()
+    local fs = type(n) == "number" and _G["GameTooltipTextLeft" .. n]
+    if fs and fs.SetFont and fs.GetFont then pendingSmall[#pendingSmall + 1] = fs end
+end
+local function ShowSmallLines()
+    GameTooltip:Show()
+    if #pendingSmall == 0 then return end
+    for _, fs in ipairs(pendingSmall) do
+        local path, size, flags = fs:GetFont()
+        if path and size then
+            if not smallLines[fs] then smallLines[fs] = { path, size, flags } end
+            local own = smallLines[fs]
+            fs:SetFont(own[1], math.max(7, math.floor(own[2] * 0.5 + 0.5)), own[3])   -- half the tooltip's size
+        end
+    end
+    pendingSmall = {}
+    GameTooltip:Show()   -- fit the tooltip to the smaller lines
+end
+
+-- one line per member for the tooltip of their segment
+local function MemberTooltip(self)
+    local p = self.member
+    if not p then return end
+    RestoreTooltipFonts()
+    GameTooltip:SetOwner(self, "ANCHOR_TOP")
+    GameTooltip:AddLine(p.name, p.r, p.g, p.b)
+    if p.turnedIn then GameTooltip:AddLine("Already turned in", 0.6, 0.6, 0.6)
+    elseif p.done then GameTooltip:AddLine("Done", 0.4, 0.9, 0.5)
+    elseif p.behind then GameTooltip:AddLine("Behind you: still on " .. p.behind, 1, 0.67, 0.2, true)
+    elseif p.none then GameTooltip:AddLine("Not on this quest", 0.6, 0.6, 0.6) end
+    local s = ns.picked
+    local objs = s and s.objectives or {}
+    if p.objs then
+        for i, o in ipairs(p.objs) do
+            local label = objs[i] and objs[i].name or ("Objective " .. i)
+            local line = string.format("%s/%s %s", tostring(o.fulfilled or 0), tostring(o.required or "?"), label)
+            if o.finished then GameTooltip:AddLine(line, 0.4, 0.9, 0.5) else GameTooltip:AddLine(line, 0.85, 0.85, 0.85) end
+        end
+    elseif not p.turnedIn and not p.none then
+        GameTooltip:AddLine("Progress unknown: shared when they run Questie", 0.6, 0.6, 0.6, true)
+    end
+    AddSmallLine(" ")   -- a small gap
+    AddSmallLine(party.AddonsText(p), 0.5, 0.52, 0.58)
+    ShowSmallLines()
+end
+
+-- In a party, a row just above the level bar: one segment per party member, filled in their class colour as far as
+-- they've got on the shown quest. Full: done. Grey: turned it in before. Faint: on it, progress not shared.
+-- Empty: not on it. Hover a segment for that member. Returns the y below the row.
+local PARTY_H = 5
+local function LayoutPartyRow(s, y)
+    local ui = ns.ui
+    local members = PartyOnQuest(s)
+    if not ns.partyRow then
+        local f = CreateFrame("Frame", nil, ui)
+        ns.partyRow = f
+        f:SetHeight(PARTY_H)
+        f.slots = {}
+    end
+    local f = ns.partyRow
+    f.members = members
+    if #members == 0 then f:Hide(); return y end
+    local bw, gap = W - PAD * 2, 4
+    local sw = (bw - gap * 3) / 4   -- four slots, whatever the party size, so a segment keeps its width
+    f:SetWidth(bw)
+    f:ClearAllPoints(); f:SetPoint("TOPLEFT", ui, "TOPLEFT", PAD, y - 2)
+    for i, p in ipairs(members) do
+        local g = f.slots[i]
+        if not g then
+            g = CreateFrame("Frame", nil, f)
+            g:SetHeight(PARTY_H)
+            g.bg = g:CreateTexture(nil, "BACKGROUND"); g.bg:SetAllPoints(); g.bg:SetColorTexture(1, 1, 1, 0.08)
+            g.fill = g:CreateTexture(nil, "ARTWORK"); g.fill:SetPoint("TOPLEFT"); g.fill:SetPoint("BOTTOMLEFT")
+            g.fill:SetTexture("Interface\\Buttons\\WHITE8X8")
+            g:EnableMouse(true)
+            g:SetScript("OnEnter", MemberTooltip)
+            g:SetScript("OnLeave", function() GameTooltip:Hide(); RestoreTooltipFonts() end)
+            g:RegisterForDrag("LeftButton")   -- still drags the window
+            g:SetScript("OnDragStart", function() if not ns.db.locked then ui:StartMoving() end end)
+            g:SetScript("OnDragStop", function() ui:GetScript("OnDragStop")(ui) end)
+            f.slots[i] = g
+        end
+        g.member = p
+        g:SetWidth(sw)
+        g:ClearAllPoints(); g:SetPoint("TOPLEFT", f, "TOPLEFT", (i - 1) * (sw + gap), 0)
+        local frac, a, r, gr, b = p.frac or 0, 0.95, p.r, p.g, p.b
+        if p.turnedIn then frac, r, gr, b = 1, 0.5, 0.5, 0.5
+        elseif p.done then frac = 1
+        elseif p.none then frac = 0
+        elseif not p.objs then frac, a = 1, 0.25 end   -- on it, progress unknown
+        g.fill:SetVertexColor(r, gr, b, a)
+        g.fill:SetWidth(math.max(0.001, sw * math.min(1, frac)))
+        g.fill:SetShown(frac > 0)
+        g:Show()
+    end
+    for i = #members + 1, #f.slots do f.slots[i]:Hide() end
+    f:Show()
+    return y - 2 - PARTY_H
+end
+-- /qmt party: who in the party runs Quest Mob Tracker and Questie. Says hello first, so copies of this addon answer
+-- even with no quest on show, then lists everyone a moment later.
+function party.Report()
+    local function Line(p)
+        local hex = string.format("|cff%02x%02x%02x", (p.r or 1) * 255, (p.g or 1) * 255, (p.b or 1) * 255)
+        print_(hex .. p.name .. "|r: " .. party.AddonsText(p))
+    end
+    if ns.partyDemo then
+        print_("Party (preview):")
+        for _, p in ipairs(DemoParty(ns.picked or { objectives = {} })) do Line(p) end
+        return
+    end
+    if not (IsInGroup and IsInGroup()) or (IsInRaid and IsInRaid()) then print_("You're not in a party."); return end
+    Send("H:0:" .. Version())
+    local function List()
+        print_("Party:")
+        for i = 1, 4 do
+            local unit = "party" .. i
+            if UnitExists(unit) then
+                local full = GetUnitName and GetUnitName(unit, true)
+                local short = UName(unit) or full
+                if short then
+                    local _, cls = UnitClass(unit)
+                    local c = (RAID_CLASS_COLORS and cls and RAID_CLASS_COLORS[cls]) or { r = 0.8, g = 0.8, b = 0.8 }
+                    Line({ name = short, r = c.r, g = c.g, b = c.b, qmt = party.ver[short], questie = party.QuestieShares(full, short) })
+                end
+            end
+        end
+    end
+    if C_Timer and C_Timer.After then C_Timer.After(1.5, List) else List() end
+end
+ns.party = party
+
 -- Which quest are we "currently working on"?
 --   1. /qmt focus <name> override
 --   2. the quest focused in the game's tracker
@@ -262,6 +608,8 @@ ns.Refresh = function()
     if ns.ui.more:GetText() and ns.ui.more:GetText() ~= "" then y = y - 16 end
     ns.ui.foot:ClearAllPoints(); ns.ui.foot:SetPoint("TOPLEFT", PAD, y - 6)
     y = y - 6 - 14   -- bottom of the footer line
+    local okRow, rowEnd = pcall(LayoutPartyRow, s, y)
+    if okRow and rowEnd then y = rowEnd end
     local height = -y + PAD
     local xp, mx = UnitXP("player"), UnitXPMax("player")
     if xp and mx and mx > 0 then

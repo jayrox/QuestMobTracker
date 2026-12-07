@@ -2,6 +2,13 @@
 
 Versions follow [Semantic Versioning](https://semver.org): MAJOR.MINOR.PATCH.
 
+## 0.4.62
+
+- In a party, a thin row above the level bar shows each party member's progress on the quest on show, filled in their class colour. Grey: they've turned it in before. Faint: on it, with no progress shared. Empty: not on it. Progress comes from Questie when they run it too.
+- Hover a party member's segment for their counts, whether they're behind you (still on a quest that leads to yours), and whether they run Quest Mob Tracker and Questie.
+- Party members running Quest Mob Tracker answer whether they have the quest, turned it in before, or never had it, through hidden addon messages that only go to your party.
+- `/qmt party` lists who in your party runs Quest Mob Tracker (and which version) and Questie. `/qmt partytest` shows the party row with made-up members, to see it without a party.
+
 ## 0.4.61
 
 - Click the hand-in box of a completed quest to mark where it's handed in: a pin on the world map, with an arrow to it. The arrow is TomTom's when TomTom is installed, otherwise the game's own; the window stays on the quest while it points there. If the game's in-game navigation is off, chat says how to turn it on.

@@ -15,6 +15,7 @@ Questie is optional. If installed, its database is used to list the mobs and obj
 - Kills, drops, XP, gold and time for the quest in focus, plus a per-source table.
 - The quest's objectives, coloured from red to green as they near completion. Kill, item, object and reputation objectives are tracked.
 - Quests with nothing to count, such as escort and "speak with" quests, show their objective text instead. Any completed quest also shows where to hand it in, when Questie has it. Click that box to put a pin on the world map there, with an arrow to it: TomTom's if it's installed, otherwise the game's own (it needs the game's in-game navigation on: `/console showInGameNavigation 1`).
+- In a party, a thin row above the level bar with a segment per party member, filled in their class colour as far as they've got on the quest on show. Hover a segment for their name, their counts, and what they run. Progress is shared by Questie when they run it too; without it the segment is faint. An empty segment means they're not on the quest; if they're still on a quest that leads to it (with Questie), the tooltip says they're behind you. Party members who run Quest Mob Tracker also say whether they've turned the quest in before: their segment shows grey.
 - The time left on timed quests, in amber and then red in the last five minutes. It stays up until the quest is handed in.
 - Fishing quests, like Nat Pagle's: each catch counts at the fishing spot you're at, and the quest fish land on their own spot. The tile and table read "Catches" while you fish.
 - Items that are made by using another item, like turning an Untested sample into an Acceptable one, are tied back to the mobs that dropped the first item.
@@ -43,6 +44,8 @@ The window stays on the quest focused in the game's tracker, even while you kill
 - `/qmt kills` shows how your kills were counted. Useful when a kill seems to be missing.
 - `/qmt trace` prints a chat line each time a kill or turn-in is counted, and which method caught it.
 - `/qmt zonedebug` lists what zone tracking sees for the zone you're in, and tries to track its quests.
+- `/qmt party` lists your party members and whether each runs Quest Mob Tracker (with its version) and Questie. Hovering a segment of the party row says the same.
+- `/qmt partytest` shows four made-up party members on the shown quest, one of each kind, to see how the party row looks. Run it again to stop.
 - `/qmt debug` prints the addon version and what the quest log returns. Handy for bug reports.
 
 ## Licence

@@ -378,7 +378,7 @@ check("it says so", sawLine("Turn-in run stopped."))
 local same=true; for id in pairs(before) do if not watched[id] then same=false end end
 check("the quests tracked before are tracked again", same and not QuestMobTrackerDB.turnInRun)
 print("== the minimap button's right-click menu")
-local mm; for _,fr in ipairs(frames) do if rawget(fr,'_s') and rawget(fr,'_s').OnDragStart then mm=fr end end
+local mm; for _,fr in ipairs(frames) do if rawget(fr,'_s') and rawget(fr,'_s').OnDragStart and rawget(fr,'_s').OnClick then mm=fr end end
 local items
 local function root() local r={}; function r:CreateTitle(t) items[#items+1]={text=t} end
   function r:CreateCheckbox(t,get,set) items[#items+1]={text=t,fn=set} end
@@ -621,6 +621,80 @@ check("with the game's navigation off, it says how to turn it on", sawLine("/con
 superPin=false
 check("until you focus something else", ns.SuperTrackedId() == 72)
 QuestieLoader=savedL; C_Map=nil; UiMapPoint=nil; C_SuperTrack=nil
+print("== party members on the shown quest")
+local savedUE, savedL2 = UnitExists, QuestieLoader
+local qid = ns.picked and ns.picked.questId
+UnitExists=function(u) return u=="party1" or u=="party2" or (u=="target" and target.exists) end
+GetNumGroupMembers=function() return 3 end
+GetUnitName=function(u) return u=="party1" and "Mia" or "Grok" end
+local savedUN = UnitName; UnitName=function(u) if u=="party1" then return "Mia" elseif u=="party2" then return "Grok" end return savedUN(u) end
+UnitClass=function(u) return "x", u=="party1" and "MAGE" or "PALADIN" end
+RAID_CLASS_COLORS={MAGE={r=0.25,g=0.78,b=0.92}, PALADIN={r=0.96,g=0.55,b=0.73}}
+QuestieLoader={ImportModule=function(_,m) if m=="QuestieComms" then
+  return {remoteQuestLogs={[qid]={Mia={{fulfilled=5,required=8,finished=false}}}}} end end}
+ns.Refresh()
+local pf = ns.partyRow
+local function M(n) for _,m in ipairs(pf.members) do if m.name==n then return m end end end
+check("a segment per party member, in their class colour", pf and pf.members and #pf.members==2
+  and M("Mia").r==0.25 and math.abs(M("Mia").frac-5/8)<1e-9 and M("Grok").none)
+local o1 = ns.picked.objectives[1]; local savedText = o1 and o1.text
+if o1 then o1.text = "7/8 " .. o1.name end; ns.Refresh()
+check("a few counts apart is not behind", not M("Mia").behind)
+if o1 then o1.text = "8/8 " .. o1.name end; ns.Refresh()
+check("nor finishing an objective before them", not M("Mia").behind)
+QuestieLoader={ImportModule=function(_,m)
+  if m=="QuestieComms" then return {remoteQuestLogs={[555]={Mia={{fulfilled=1,required=4,finished=false}}}}} end
+  if m=="QuestieDB" then return {QueryQuestSingle=function(id,k)
+    if id==qid and k=="preQuestSingle" then return {555} end
+    if id==555 and k=="name" then return "The Step Before" end end} end end}
+ns.Refresh()
+check("still on the quest before yours: behind", M("Mia").behind == "The Step Before" and M("Mia").none)
+if o1 then o1.text = savedText end
+QuestieLoader={ImportModule=function(_,m) if m=="QuestieComms" then
+  return {remoteQuestLogs={[qid]={Mia={{fulfilled=8,required=8,finished=true}}}}} end end}
+ns.Refresh()
+check("a member with everything is done", M("Mia").done == true and M("Mia").frac == 1)
+print("== asking the party about the quest")
+local sent = {}
+C_ChatInfo={SendAddonMessage=function(p,m,c) sent[#sent+1]=p.."|"..m.."|"..c end}
+IsInGroup=function() return true end
+ns.party.asked = {}; ns.Refresh()
+local function asks(id) local n=0; for _,m in ipairs(sent) do if m:find("^QuestMobTrk|A:"..id..":[%d%.%?]+|PARTY$") then n=n+1 end end return n end
+check("it asks the party once, with our version", asks(qid)==1)
+check("and about the quest before it", asks(555)==1)
+ns.Refresh()
+check("not again right away", asks(qid)==1)
+local onEv = ns.party.frame._s.OnEvent
+onEv(nil, "CHAT_MSG_ADDON", "QuestMobTrk", "R:"..qid..":D:9.9.9", "PARTY", "Grok-Realm")
+check("a member who turned it in shows, greyed", M("Grok").turnedIn == true)
+check("and we know they run Quest Mob Tracker, and which version", M("Grok").qmt == "9.9.9" and ns.party.AddonsText(M("Grok")):find("Quest Mob Tracker 9.9.9", 1, true))
+check("Questie shown for a member it shares", M("Mia").questie == true)
+onEv(nil, "CHAT_MSG_ADDON", "QuestMobTrk", "A:"..qid..":9.9.9", "PARTY", "Grok-Realm")
+check("and it answers when asked", sent[#sent]:find("^QuestMobTrk|R:"..qid..":[LDN]:[%d%.%?]+|PARTY$") ~= nil)
+onEv(nil, "CHAT_MSG_ADDON", "QuestMobTrk", "H:0:9.9.9", "PARTY", "Grok-Realm")
+check("and it answers a hello with its version", sent[#sent]:find("^QuestMobTrk|V:0:[%d%.%?]+|PARTY$") ~= nil)
+ns.party.Report(); flush()
+check("/qmt party lists who runs what", sawLine("Grok|r: Quest Mob Tracker 9.9.9") and sawLine("Mia|r: Questie"))
+onEv(nil, "GROUP_ROSTER_UPDATE"); ns.Refresh()
+check("a party change asks again", asks(qid)==2)
+C_ChatInfo=nil; IsInGroup=nil; ns.party.hist={}
+SlashCmdList.QMT("partytest")
+SlashCmdList.QMT("party")
+local slot = ns.partyRow.slots[1]
+local tipLines = {}; local savedAdd = GameTooltip.AddLine
+GameTooltip.AddLine = function(_, t) tipLines[#tipLines+1] = t end
+local okTip = pcall(slot._s.OnEnter, slot); pcall(slot._s.OnLeave, slot)
+GameTooltip.AddLine = savedAdd
+check("a segment's tooltip ends with what they run", okTip and tipLines[#tipLines] and tipLines[#tipLines]:find("Quest Mob Tracker", 1, true) and tipLines[#tipLines-1] == " ")
+check("/qmt party lists the preview members too", sawLine("Party (preview):") and sawLine("Shadowstep|r: No Quest Mob Tracker or Questie"))
+check("the party preview shows four made-up members", #pf.members==4 and pf.members[2].done and pf.members[3].turnedIn and pf.members[1].frac > 0)
+SlashCmdList.QMT("partytest")
+check("and goes away again", not ns.partyDemo and sawLine("Party preview off."))
+QuestieLoader={ImportModule=function() return nil end}; ns.Refresh()
+UnitExists=function(u) return u=="target" and target.exists end; ns.Refresh()
+check("solo: no party row", #pf.members == 0)
+UnitExists, QuestieLoader, UnitName = savedUE, savedL2, savedUN
+GetNumGroupMembers, GetUnitName, UnitClass, RAID_CLASS_COLORS = nil, nil, nil, nil
 if #failures > 0 then error(#failures .. " check(s) failed") end
 realprint("all checks passed")
 ''')
