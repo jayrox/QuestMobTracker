@@ -359,6 +359,11 @@ check("a quest in progress tracked again during the run is untracked", not watch
 QuestMobTrackerDB.runLetTrack=true; watched[70]=true; ev(f,"QUEST_LOG_UPDATE"); flush()
 check("with the setting off, it stays tracked", watched[70])
 QuestMobTrackerDB.runLetTrack=nil; watched[70]=nil
+cap=10; C_SuperTrack={GetSuperTrackedQuestID=function() return 72 end}; ev(f,"QUEST_LOG_UPDATE"); flush()
+check("a quest you focus during the run is tracked", watched[72])
+watched[72]=true; ev(f,"QUEST_LOG_UPDATE"); flush()
+check("and stays tracked", watched[72])
+C_SuperTrack=nil
 cap=10; local e8=table.remove(entries,7); watched[74]=nil; ev(f,"QUEST_LOG_UPDATE"); flush()   -- Done in Feralas handed in
 check("it ends by itself once nothing is left to hand in", not QuestMobTrackerDB.turnInRun and sawLine("Turn-in run done"))
 check("your quests are tracked again, and the zone's", watched[71] and watched[70])

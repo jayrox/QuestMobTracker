@@ -2,6 +2,10 @@
 
 Versions follow [Semantic Versioning](https://semver.org): MAJOR.MINOR.PATCH.
 
+## 0.4.60
+
+- The quest focused in the game's tracker stays tracked during a turn-in run, including one you focus during the run.
+
 ## 0.4.59
 
 - Turn-in runs open any collapsed zone in Questie's tracker that holds a hand-in, so none stay hidden, and collapse it again when the run ends.

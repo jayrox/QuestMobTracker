@@ -306,8 +306,10 @@ function zt.RunUpdate(starting)
     run.tracked = run.tracked or {}
     local had = {}
     for _, id in ipairs(run.tracked) do had[id] = true end
+    local focus = SuperTrackedId()   -- the quest focused in the game's tracker stays tracked, and is tracked if it isn't
     for _, q in ipairs(log) do
-        if (starting or not ns.db.runLetTrack) and q.questId and not q.complete and Watched(q.questId) then
+        if q.questId and q.questId == focus and not q.complete and not Watched(focus) then pcall(W.AddQuestWatch, focus) end
+        if (starting or not ns.db.runLetTrack) and q.questId and q.questId ~= focus and not q.complete and Watched(q.questId) then
             pcall(W.RemoveQuestWatch, q.questId)
             if not had[q.questId] then had[q.questId] = true; run.tracked[#run.tracked + 1] = q.questId end
         end
@@ -339,10 +341,11 @@ function zt.StartRun()
     if not (W and W.AddQuestWatch and W.RemoveQuestWatch and W.GetQuestWatchType) then
         print_("Turn-in runs need the game's quest tracking functions, which this client doesn't have."); return
     end
-    local any, tracked = false, {}
+    local any, tracked, focus = false, {}, SuperTrackedId()
     for _, q in ipairs(ReadQuestLog()) do
         if q.questId then
-            if q.complete then any = true elseif Watched(q.questId) then tracked[#tracked + 1] = q.questId end
+            if q.complete then any = true
+            elseif Watched(q.questId) and q.questId ~= focus then tracked[#tracked + 1] = q.questId end
         end
     end
     if not any then print_("No completed quests in your log to hand in."); return end
