@@ -2,6 +2,10 @@
 
 Versions follow [Semantic Versioning](https://semver.org): MAJOR.MINOR.PATCH.
 
+## 0.4.56
+
+- Some clean-up and refactoring behind the scenes. Nothing changes in game.
+
 ## 0.4.55
 
 - Turn-in runs (`/qmt turnins`, or the minimap menu): every completed quest in the log is tracked and every quest in progress untracked, from all zones, so the tracker lists only hand-ins. Questie's "current zone" filter and zone tracking pause meanwhile. The run ends by itself once nothing is left to hand in, then your tracked quests and zone settings come back.

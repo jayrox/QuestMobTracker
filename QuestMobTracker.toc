@@ -2,10 +2,16 @@
 ## Title: Quest Mob Tracker
 ## Notes: Tracks kills, drops, XP, gold and time for the quests in your log. Uses Questie's database if installed.
 ## Author: Jayrox
-## Version: 0.4.55
+## Version: 0.4.56
 ## IconTexture: Interface\AddOns\QuestMobTracker\icon
 ## OptionalDeps: Questie, Auctionator
 ## SavedVariables: QuestMobTrackerDB
 ## X-Curse-Project-ID: 1831687
 
-QuestMobTracker.lua
+Core.lua
+Quests.lua
+UI.lua
+Zones.lua
+Window.lua
+Counting.lua
+Settings.lua

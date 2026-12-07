@@ -1,0 +1,359 @@
+-- Quest Mob Tracker: Zone tracking, Questie's zone filter and turn-in runs
+
+local _, ns = ...
+local Notice, print_, ReadQuestLog = ns.Notice, ns.print_, ns.ReadQuestLog
+
+local function SuperTrackedId()
+    if C_SuperTrack and C_SuperTrack.GetSuperTrackedQuestID then return C_SuperTrack.GetSuperTrackedQuestID() end
+    if GetSuperTrackedQuestID then return GetSuperTrackedQuestID() end
+end
+
+-- Questie's tracker setting "Only Show Quests In Current Zone": read, and switched from our settings or /qmt zone.
+local function QuestieProfile()
+    return Questie and type(Questie.db) == "table" and type(Questie.db.profile) == "table" and Questie.db.profile or nil
+end
+-- On in Questie, or on but paused by us in a zone without any of your quests (see UpdateZonePause)
+local function QuestieZoneOnly()
+    local p = QuestieProfile()
+    return p and (p.trackerShowOnlyCurrentZoneQuests or (ns.db and ns.db.zoneOnlyPaused)) and true or false
+end
+local function UpdateQuestieTracker()
+    pcall(function()   -- what Questie's own checkbox does after changing it
+        local T = QuestieLoader:ImportModule("QuestieTracker")
+        if T and T.Update then T:Update() end
+    end)
+end
+-- Questie's own rule for its "current zone" filter: a quest filed under another zone still belongs here when one of
+-- its open objectives is here, or, once complete, its hand-in. False when Questie doesn't know the quest.
+local function QuestieWorkHere(questId, complete, zoneId)
+    local AQ = QuestieLoader:ImportModule("ActiveQuests")
+    local a = AQ and AQ.Get and AQ.Get(questId)
+    local quest = a and a.quest
+    if type(quest) ~= "table" then return false end
+    if quest.zoneOrSort == zoneId then return true, "Questie files it under this zone" end
+    local function SpawnsHere(list)
+        for _, sp in pairs(list or {}) do
+            if type(sp) == "table" and sp.Spawns and sp.Spawns[zoneId] then return true end
+        end
+    end
+    if complete then
+        local DB = QuestieLoader:ImportModule("QuestieDB")
+        local fin = quest.Finisher or {}
+        for _, kind in ipairs({ { fin.NPC, DB and DB.GetNPC }, { fin.GameObject, DB and DB.GetObject } }) do
+            for _, id in ipairs(kind[1] or {}) do
+                local e = kind[2] and kind[2](DB, id)
+                if e and e.spawns and e.spawns[zoneId] then return true, "its hand-in (" .. tostring(e.name or id) .. ") is here" end
+            end
+        end
+    else
+        for _, o in pairs(quest.Objectives or {}) do
+            if not o.Completed and SpawnsHere(o.spawnList) then return true, "an open objective is here" end
+        end
+        for _, o in pairs(quest.SpecialObjectives or {}) do
+            if not o.Completed and SpawnsHere(o.spawnList) then return true, "an open objective is here" end
+        end
+    end
+    return false
+end
+
+-- the quests in the log that Questie's zone filter would keep in the zone you're in: filed under it, or with work there
+local function QuestsHere()
+    local out = {}
+    local zone = GetRealZoneText and GetRealZoneText()
+    if not zone or zone == "" then return out end
+    local ok, zoneId = pcall(function() return QuestieLoader:ImportModule("QuestiePlayer"):GetCurrentZoneId() end)
+    if not ok or zoneId == 0 then zoneId = nil end
+    for _, q in ipairs(ReadQuestLog()) do
+        if q.questId then
+            local here = q.zone == zone
+            if here then q.why = "filed under this zone" end
+            if not here and zoneId then
+                local ok2, r, why = pcall(QuestieWorkHere, q.questId, q.complete, zoneId)
+                here = ok2 and r
+                q.why = ok2 and why or (not ok2 and ("error: " .. tostring(r))) or nil
+            end
+            if here then out[#out + 1] = q end
+        end
+    end
+    return out
+end
+local function Watched(questId)
+    if not (C_QuestLog and C_QuestLog.GetQuestWatchType) then return true end
+    return C_QuestLog.GetQuestWatchType(questId) ~= nil
+end
+
+-- "Track every quest in the zone": works with or without Questie. Every quest of the zone you're in gets a watch
+-- (plus, with Questie, quests from other zones with work there). Quests it tracked are untracked again once you're
+-- in a zone they don't belong to; quests you tracked yourself are left alone unless the game's limit on tracked
+-- quests leaves no room for this zone's (then the lowest-level ones go first, never the focused quest).
+-- zt.fullWarned: the zone we last said was over the limit, so it's said once per visit
+-- zt.watchCap: how many quests the client lets you track, once it has refused one
+-- zt.stripped: the zone whose arrival last untracked other zones' quests: once per visit, so you can still track one by hand
+local zt = {}
+local function TrackZoneQuests()
+    if not (ns.db and ns.db.trackZoneQuests) then return end
+    if not (C_QuestLog and C_QuestLog.AddQuestWatch and C_QuestLog.GetQuestWatchType) then return end
+    local zone = GetRealZoneText and GetRealZoneText()
+    if not zone or zone == "" then return end   -- still loading
+    local inLog, log = {}, ReadQuestLog()
+    if #log == 0 then return end   -- the log can read empty while loading: don't forget anything then
+    for _, q in ipairs(log) do if q.questId then inLog[q.questId] = true end end
+    ns.db.autoTracked = ns.db.autoTracked or {}
+    local auto, here, list = ns.db.autoTracked, {}, QuestsHere()
+    for _, q in ipairs(list) do here[q.questId] = true end
+    -- untrack the last zone's quests first: the game caps how many quests can be watched
+    local focused = SuperTrackedId()
+    for id in pairs(auto) do
+        if not inLog[id] or not Watched(id) then
+            auto[id] = nil   -- handed in, abandoned, or untracked by you
+        elseif not here[id] and id ~= focused then   -- the focused quest stays tracked on the way to its zone
+            if C_QuestLog.RemoveQuestWatch then pcall(C_QuestLog.RemoveQuestWatch, id) end
+            auto[id] = nil
+        end
+    end
+    -- "Untrack quests from other zones": on arriving, untrack every quest that isn't this zone's, tracked by hand or
+    -- not, except the focused one. Once per visit, so a quest you track by hand afterwards stays.
+    if ns.db.untrackOtherZones and zt.stripped ~= zone and C_QuestLog.RemoveQuestWatch then
+        zt.stripped = zone
+        local n = 0
+        for _, q in ipairs(log) do
+            if q.questId and not here[q.questId] and q.questId ~= focused and Watched(q.questId) then
+                pcall(C_QuestLog.RemoveQuestWatch, q.questId)
+                if not Watched(q.questId) then auto[q.questId] = nil; n = n + 1 end
+            end
+        end
+        if n > 0 then Notice(string.format("Untracked %d quest%s from other zones.", n, n == 1 and "" or "s")) end
+    end
+    local Count = C_QuestLog.GetNumQuestWatches
+    local function Full()
+        local max = type(MAX_WATCHABLE_QUESTS) == "number" and MAX_WATCHABLE_QUESTS or zt.watchCap
+        if max and Count then return Count() >= max end
+        return not Count and zt.fullWarned == zone   -- can't count: don't retry in a zone already found full
+    end
+    -- add this zone's quests until the list is full; each refused add puts an error on screen, so stop at the first
+    local function AddAll()
+        local left = {}
+        for _, q in ipairs(list) do
+            if not Watched(q.questId) then
+                if #left > 0 or Full() then
+                    left[#left + 1] = q
+                else
+                    pcall(C_QuestLog.AddQuestWatch, q.questId)
+                    if Watched(q.questId) then
+                        auto[q.questId] = true
+                    else
+                        left[#left + 1] = q
+                        if Count then zt.watchCap = Count() end   -- the client's limit, learned from its refusal
+                    end
+                end
+            end
+        end
+        return left
+    end
+    local left = AddAll()
+    if #left == 0 then zt.fullWarned = nil; return end
+    -- full: make room by untracking other zones' quests, lowest level first, only as many as this zone needs.
+    -- The focused quest is never untracked.
+    local others = {}
+    for _, q in ipairs(log) do
+        if q.questId and not here[q.questId] and q.questId ~= focused and Watched(q.questId) then others[#others + 1] = q end
+    end
+    table.sort(others, function(a, b)
+        if (a.level or 0) ~= (b.level or 0) then return (a.level or 0) < (b.level or 0) end
+        return a.title < b.title
+    end)
+    local dropped = {}
+    for i = 1, math.min(#left, #others) do
+        local q = others[i]
+        if C_QuestLog.RemoveQuestWatch then pcall(C_QuestLog.RemoveQuestWatch, q.questId) end
+        if not Watched(q.questId) then
+            auto[q.questId] = nil
+            dropped[#dropped + 1] = q.level and string.format("%s (%d)", q.title, q.level) or q.title
+        end
+    end
+    if #dropped > 0 then
+        left = AddAll()
+        print_("Untracked to make room for this zone's quests: " .. table.concat(dropped, ", ") .. ".")
+    end
+    if #left > 0 and zt.fullWarned ~= zone then
+        zt.fullWarned = zone
+        print_(string.format("%d of this zone's quests couldn't be tracked: the game's limit on tracked quests is "
+            .. "reached.", #left))
+    elseif #left == 0 then
+        zt.fullWarned = nil
+    end
+end
+
+-- Questie's zone filter leaves its tracker empty in a zone with none of your tracked quests, like a capital city.
+-- There the filter is switched off, so every quest shows, and back on in the next zone that has one.
+-- /qmt zonedebug: what zone tracking sees, and what happens when it tracks this zone's quests
+local function ZoneDebug()
+    local W = C_QuestLog or {}
+    print_(string.format("Zone: %s (sub: %s)  track zone quests: %s  this zone only: %s  paused: %s",
+        tostring(GetRealZoneText and GetRealZoneText()), tostring(GetSubZoneText and GetSubZoneText()),
+        tostring(ns.db.trackZoneQuests), tostring(QuestieZoneOnly()), tostring(ns.db.zoneOnlyPaused)))
+    print_(string.format("Watched: %s  AddQuestWatch: %s  RemoveQuestWatch: %s  focused: %s",
+        tostring(W.GetNumQuestWatches and W.GetNumQuestWatches()), tostring(W.AddQuestWatch ~= nil),
+        tostring(W.RemoveQuestWatch ~= nil), tostring((SuperTrackedId()))))
+    local here, why = {}, {}
+    for _, q in ipairs(QuestsHere()) do here[q.questId] = true; why[q.questId] = q.why end
+    local focused = SuperTrackedId()
+    for _, q in ipairs(ReadQuestLog()) do
+        if here[q.questId] and q.zone ~= (GetRealZoneText and GetRealZoneText()) then
+            print_(string.format("  %s [%s] under %q counts as here: %s", q.title, tostring(q.questId), tostring(q.zone),
+                tostring(why[q.questId] or "?")))
+        elseif not here[q.questId] and Watched(q.questId) then
+            print_(string.format("  %s [%s] under %q is tracked from another zone%s%s", q.title, tostring(q.questId),
+                tostring(q.zone), q.questId == focused and " (focused)" or "",
+                ns.db.autoTracked and ns.db.autoTracked[q.questId] and " (auto)" or ""))
+        end
+    end
+    for _, q in ipairs(ReadQuestLog()) do
+        if here[q.questId] or q.zone == (GetRealZoneText and GetRealZoneText()) then
+            local before = W.GetQuestWatchType and W.GetQuestWatchType(q.questId)
+            local ok, err = true, nil
+            if before == nil and W.AddQuestWatch then ok, err = pcall(W.AddQuestWatch, q.questId) end
+            local after = W.GetQuestWatchType and W.GetQuestWatchType(q.questId)
+            print_(string.format("  %s [%s] under %q  here: %s  watch: %s -> %s%s%s", q.title, tostring(q.questId),
+                tostring(q.zone), tostring(here[q.questId] or false), tostring(before), tostring(after),
+                ns.db.autoTracked and ns.db.autoTracked[q.questId] and "  (auto)" or "", ok and "" or ("  error: " .. tostring(err))))
+        end
+    end
+end
+
+-- "Show all quests in towns", on unless turned off in settings
+local function PauseInEmptyZones()
+    return ns.db.pauseInTown ~= false
+end
+local function UpdateZonePause()
+    local p = QuestieProfile()
+    if not p then return end
+    if not QuestieZoneOnly() then ns.db.zoneOnlyPaused = nil; return end
+    local any = not PauseInEmptyZones()   -- turned off: always filter, ending any pause
+    if not any then
+        for _, q in ipairs(QuestsHere()) do
+            if Watched(q.questId) then any = true; break end
+        end
+    end
+    if p.trackerShowOnlyCurrentZoneQuests ~= any then
+        p.trackerShowOnlyCurrentZoneQuests = any
+        ns.db.zoneOnlyPaused = (not any) or nil
+        UpdateQuestieTracker()
+    end
+end
+
+local function UpdateZone()
+    if ns.db.turnInRun then pcall(zt.RunUpdate); return end   -- zone tracking waits until the run is over
+    pcall(TrackZoneQuests)
+    pcall(UpdateZonePause)
+end
+
+-- quest log updates come in bursts: look at the zone once they settle
+local zoneUpdateDue
+local function UpdateZoneSoon()
+    if zoneUpdateDue or not (QuestieZoneOnly() or ns.db.trackZoneQuests or ns.db.turnInRun) then return end
+    zoneUpdateDue = true
+    C_Timer.After(1, function() zoneUpdateDue = nil; UpdateZone() end)
+end
+
+local function SetQuestieZoneOnly(on)
+    local p = QuestieProfile()
+    if not p then return false end
+    p.trackerShowOnlyCurrentZoneQuests = on and true or false
+    ns.db.zoneOnlyPaused = nil
+    if on then UpdateZone() end
+    UpdateQuestieTracker()
+    return true
+end
+
+-- Turn-in run (/qmt turnins): every completed quest in the log is tracked and every one in progress untracked, from
+-- all zones, so the tracker lists only hand-ins. Questie's "current zone only" filter is off meanwhile. Quests that
+-- complete during the run are tracked as they do. The run ends by itself once nothing is left to hand in, or with
+-- /qmt turnins again: then the quests you had tracked come back and zone tracking takes over again.
+-- Returns how many quests it tracked and how many the game's limit kept out.
+function zt.RunUpdate(starting)
+    local run = ns.db.turnInRun
+    if not run then return 0, 0 end
+    local log = ReadQuestLog()
+    if #log == 0 then return 0, 0 end   -- the log can read empty while loading
+    local W = C_QuestLog
+    run.added = run.added or {}
+    if starting then   -- untrack first: the game caps how many quests can be watched
+        for _, q in ipairs(log) do
+            if q.questId and not q.complete and Watched(q.questId) then pcall(W.RemoveQuestWatch, q.questId) end
+        end
+    end
+    local done, n, refused = 0, 0, 0
+    for _, q in ipairs(log) do
+        if q.questId and q.complete then
+            done = done + 1
+            -- each one only once, so a quest you untrack yourself stays untracked; after one refusal, stop trying
+            -- until a hand-in makes room (each refused add puts an error on screen)
+            if not run.added[q.questId] and not Watched(q.questId) and refused == 0 then
+                pcall(W.AddQuestWatch, q.questId)
+            end
+            if Watched(q.questId) then
+                if not run.added[q.questId] then n = n + 1 end
+                run.added[q.questId] = true
+            elseif not run.added[q.questId] then
+                refused = refused + 1
+            end
+        end
+    end
+    if done == 0 and not starting then zt.EndRun("Turn-in run done: nothing left to hand in.") end
+    return n, refused
+end
+
+function zt.StartRun()
+    local W = C_QuestLog
+    if not (W and W.AddQuestWatch and W.RemoveQuestWatch and W.GetQuestWatchType) then
+        print_("Turn-in runs need the game's quest tracking functions, which this client doesn't have."); return
+    end
+    local any, tracked = false, {}
+    for _, q in ipairs(ReadQuestLog()) do
+        if q.questId then
+            if q.complete then any = true elseif Watched(q.questId) then tracked[#tracked + 1] = q.questId end
+        end
+    end
+    if not any then print_("No completed quests in your log to hand in."); return end
+    ns.db.turnInRun = { tracked = tracked, zoneOnly = QuestieZoneOnly(), added = {} }
+    local p = QuestieProfile()
+    if p and ns.db.turnInRun.zoneOnly then
+        p.trackerShowOnlyCurrentZoneQuests = false
+        ns.db.zoneOnlyPaused = nil
+    end
+    local n, refused = zt.RunUpdate(true)
+    UpdateQuestieTracker()
+    print_(string.format("Turn-in run: tracking %d completed quest%s, untracked %d in progress. /qmt turnins again to stop.",
+        n, n == 1 and "" or "s", #tracked))
+    if refused > 0 then
+        print_(string.format("%d more couldn't be tracked: the game's limit on tracked quests is reached. They're added as you hand others in.", refused))
+    end
+end
+
+function zt.EndRun(msg)
+    local run = ns.db.turnInRun
+    if not run then return end
+    ns.db.turnInRun = nil
+    local W, inLog = C_QuestLog, {}
+    for _, q in ipairs(ReadQuestLog()) do if q.questId then inLog[q.questId] = true end end
+    -- back to how it was: the run's quests untracked, yours tracked again
+    for id in pairs(run.added or {}) do
+        if inLog[id] and Watched(id) then pcall(W.RemoveQuestWatch, id) end
+    end
+    for _, id in ipairs(run.tracked or {}) do
+        if inLog[id] and not Watched(id) then
+            pcall(W.AddQuestWatch, id)
+            if not Watched(id) then break end   -- the game's limit: the rest stay untracked
+        end
+    end
+    local p = QuestieProfile()
+    if p and run.zoneOnly then p.trackerShowOnlyCurrentZoneQuests = true end
+    UpdateZone()
+    UpdateQuestieTracker()
+    if msg then print_(msg) end
+end
+
+-- for the addon's other files
+ns.SuperTrackedId, ns.QuestieProfile, ns.QuestieZoneOnly, ns.zt, ns.ZoneDebug = SuperTrackedId, QuestieProfile, QuestieZoneOnly, zt, ZoneDebug
+ns.PauseInEmptyZones, ns.UpdateZone, ns.UpdateZoneSoon, ns.SetQuestieZoneOnly = PauseInEmptyZones, UpdateZone, UpdateZoneSoon, SetQuestieZoneOnly

@@ -1,0 +1,688 @@
+-- Quest Mob Tracker: The window, the level bar and their tooltips
+
+local _, ns = ...
+local completedQuests, login, print_, QuestDescription = ns.completedQuests, ns.login, ns.print_, ns.QuestDescription
+
+---------------------------------------------------------------------------
+-- UI
+---------------------------------------------------------------------------
+local WHITE = "Interface\\Buttons\\WHITE8X8"
+local ACCENT = { 1.0, 0.72, 0.25 }
+local W, PAD, MAX_MOBS, MAX_OBJ = 372, 12, 5, 5
+ns.scrollOffset, ns.scrollTitle = 0, nil   -- source list scroll position
+local OBJ_H = 14
+
+-- red -> orange -> yellow -> green, the tracker's quest-difficulty colors; green only when complete
+local PROGRESS_STOPS = { { 1, 0.20, 0.20 }, { 1, 0.50, 0.15 }, { 1, 0.82, 0.10 }, { 0.40, 1, 0.40 } }
+-- red at 0, through orange and yellow, to green at 1
+local function ProgressRGB(frac)
+    frac = math.min(1, math.max(0, frac))
+    if frac >= 1 then local c = PROGRESS_STOPS[4]; return c[1], c[2], c[3] end
+    local t = frac * 3                       -- 0..3 over the first three segments
+    local i = math.min(3, math.floor(t) + 1)
+    local a, b, f = PROGRESS_STOPS[i], PROGRESS_STOPS[i + 1], t - (i - 1)
+    return a[1] + (b[1] - a[1]) * f, a[2] + (b[2] - a[2]) * f, a[3] + (b[3] - a[3]) * f
+end
+local function ProgressColor(frac)
+    local r, g, b = ProgressRGB(frac)
+    return string.format("|cff%02x%02x%02x", math.floor(r * 255), math.floor(g * 255), math.floor(b * 255))
+end
+-- the level bar's colour for a quest in progress: grey before anything is done, then as ProgressRGB
+local function QuestBarRGB(frac)
+    if frac <= 0 then return 0.55, 0.56, 0.6 end
+    return ProgressRGB(frac)
+end
+local ROW_H = 18
+-- ns.picked: the session on show
+
+-- Inline icon for world-object rows: Questie's own object icon when installed, else a plain box.
+local function ObjectIcon()
+    local path
+    if type(Questie) == "table" then
+        -- the icon Questie itself draws for objects (honours its icon options), else its stock object icon
+        local used = type(Questie.usedIcons) == "table" and Questie.ICON_TYPE_OBJECT and Questie.usedIcons[Questie.ICON_TYPE_OBJECT]
+        path = used or (type(Questie.icons) == "table" and Questie.icons["object"])
+    end
+    if type(path) ~= "string" then path = "Interface\\Icons\\INV_Box_01" end
+    return "|T" .. path .. ":12:12:0:0|t "
+end
+
+local function ShortMoney(c)
+    c = math.floor(c or 0)
+    local g, s, cc = math.floor(c / 10000), math.floor(c / 100) % 100, c % 100
+    if g > 0 then return string.format("|cffffd700%dg|r |cffc7c7cf%ds|r", g, s) end
+    if s > 0 then return string.format("|cffc7c7cf%ds|r |cffeda55f%dc|r", s, cc) end
+    return string.format("|cffeda55f%dc|r", cc)
+end
+
+local function Ago(t)
+    if not t then return "" end
+    local d = time() - t
+    if d < 60 then return "" end   -- "just now" is implied
+    if d < 3600 then return math.floor(d / 60) .. "m ago" end
+    return math.floor(d / 3600) .. "h ago"
+end
+
+-- coin text with the gold/silver/copper icons, like the game's own item tooltips
+-- Reputation standing (1 Hated .. 8 Exalted) per faction name, read from the reputation list. Factions under a
+-- collapsed header aren't listed, so what was seen before is kept.
+local standingSeen = {}
+local function FactionStandings()
+    local function Note(name, standing)
+        if type(name) == "string" and type(standing) == "number" and standing > 0 then standingSeen[name] = standing end
+    end
+    if C_Reputation and C_Reputation.GetNumFactions and C_Reputation.GetFactionDataByIndex then
+        for i = 1, C_Reputation.GetNumFactions() do
+            local d = C_Reputation.GetFactionDataByIndex(i)
+            if d and not d.isHeader or (d and d.isHeaderWithRep) then Note(d.name, d.reaction) end
+        end
+    elseif GetNumFactions and GetFactionInfo then
+        for i = 1, GetNumFactions() do
+            local name, _, standing, _, _, _, _, _, isHeader, _, hasRep = GetFactionInfo(i)
+            if not isHeader or hasRep then Note(name, standing) end
+        end
+    end
+    return standingSeen
+end
+-- the reputation window's bar colours: red for Hated and Hostile, orange Unfriendly, yellow Neutral, green above
+local STANDING_COLORS = {
+    { r = 0.8, g = 0.3, b = 0.22 }, { r = 0.8, g = 0.3, b = 0.22 }, { r = 0.75, g = 0.27, b = 0 },
+    { r = 0.9, g = 0.7, b = 0 }, { r = 0, g = 0.6, b = 0.1 }, { r = 0, g = 0.6, b = 0.1 },
+    { r = 0, g = 0.6, b = 0.1 }, { r = 0, g = 0.6, b = 0.1 },
+}
+local function StandingColor(standing)
+    if not standing then return nil end
+    local c = type(FACTION_BAR_COLORS) == "table" and FACTION_BAR_COLORS[standing]
+    if type(c) == "table" and c.r then return c end
+    return STANDING_COLORS[standing]
+end
+
+local function CoinText(c)
+    c = math.floor((c or 0) + 0.5)
+    -- Auctionator's padded format (62 [s] 02 [c]) when it's installed, so the numbers line up with its tooltips
+    if Auctionator and Auctionator.Utilities and Auctionator.Utilities.CreatePaddedMoneyString then
+        local ok, t = pcall(Auctionator.Utilities.CreatePaddedMoneyString, c)
+        if ok and t then return t end
+    end
+    if GetCoinTextureString then
+        local ok, t = pcall(GetCoinTextureString, c)
+        if ok and t then return t end
+    end
+    return ShortMoney(c)
+end
+
+-- Per-item worth in copper: vendor sell price (game) and auction price (Auctionator, if installed).
+local function ItemWorth(link, name)
+    local vendor, ah
+    local ref = link or name
+    if ref then
+        local ok, sell = pcall(function() return select(11, GetItemInfo(ref)) end)
+        if ok and type(sell) == "number" then vendor = sell end
+    end
+    local API = Auctionator and Auctionator.API and Auctionator.API.v1
+    if API and link then
+        if API.GetAuctionPriceByItemLink then
+            local ok, p = pcall(API.GetAuctionPriceByItemLink, "QuestMobTracker", link)
+            if ok and type(p) == "number" and p > 0 then ah = p end
+        end
+    end
+    return vendor, ah
+end
+
+-- totals over a loot table { [name] = {count=, link=} }: vendor value, and AH value (vendor where no AH data)
+local function LootWorth(loot, vendorTotal, ahTotal, haveAH)
+    for name, e in pairs(loot or {}) do
+        local v, a = ItemWorth(e.link, name)
+        vendorTotal = vendorTotal + (v or 0) * e.count
+        if a then haveAH = true end
+        ahTotal = ahTotal + (a or v or 0) * e.count
+    end
+    return vendorTotal, ahTotal, haveAH
+end
+
+local function Panel(parent, w, h, alpha)
+    local f = CreateFrame("Frame", nil, parent, BackdropTemplateMixin and "BackdropTemplate" or nil)
+    f:SetSize(w, h)
+    f:SetBackdrop({ bgFile = WHITE })
+    f:SetBackdropColor(1, 1, 1, alpha or 0.06)
+    return f
+end
+
+local function Text(parent, font, justify)
+    local t = parent:CreateFontString(nil, "OVERLAY", font or "GameFontNormalSmall")
+    t:SetJustifyH(justify or "LEFT")
+    return t
+end
+
+-- ns.Refresh (Window.lua) redraws the window; ns.OpenConfig, ns.RegisterOptions and ns.UpdateMinimapButton (Settings.lua)
+-- are the settings window, its AddOns-options entry and the minimap button
+
+local function BuildUI()
+    ns.ui = CreateFrame("Frame", "QMTFrame", UIParent, BackdropTemplateMixin and "BackdropTemplate" or nil)
+    ns.ui:SetSize(W, 300)
+    ns.ui:SetPoint("CENTER", UIParent, "CENTER", 400, 100)
+    ns.ui:SetMovable(true)
+    ns.ui:EnableMouse(true)
+    ns.ui:SetClampedToScreen(true)
+    ns.ui:RegisterForDrag("LeftButton")
+    ns.ui:SetScript("OnDragStart", function(self) if not ns.db.locked then self:StartMoving() end end)
+    ns.ui:SetScript("OnDragStop", function(self)
+        self:StopMovingOrSizing()
+        local p, _, rp, x, y = self:GetPoint()
+        ns.db.pos = { p, rp, x, y }
+    end)
+    ns.ui:SetBackdrop({ bgFile = WHITE, edgeFile = WHITE, edgeSize = 1 })
+    ns.ui:SetBackdropColor(0.06, 0.07, 0.09, ns.db.alpha or 0.6)
+    ns.ui:SetBackdropBorderColor(0, 0, 0, math.min(1, (ns.db.alpha or 0.6) + 0.2))
+    ns.ui:SetScale(ns.db.scale or 0.85)
+
+    -- accent line along the top
+    local line = ns.ui:CreateTexture(nil, "ARTWORK")
+    line:SetColorTexture(ACCENT[1], ACCENT[2], ACCENT[3], 1)
+    line:SetPoint("TOPLEFT", 0, 0); line:SetPoint("TOPRIGHT", 0, 0); line:SetHeight(2)
+
+    -- header
+    ns.ui.icon = ns.ui:CreateTexture(nil, "ARTWORK")
+    ns.ui.icon:SetSize(22, 22)
+    ns.ui.icon:SetPoint("TOPLEFT", PAD, -10)
+    ns.ui.icon:SetTexture("Interface\\GossipFrame\\AvailableQuestIcon")
+    ns.ui.title = Text(ns.ui, "GameFontNormalLarge")
+    ns.ui.title:SetPoint("LEFT", ns.ui.icon, "RIGHT", 8, 0)
+    ns.ui.title:SetWidth(W - 150)
+    ns.ui.title:SetTextColor(ACCENT[1], ACCENT[2], ACCENT[3])
+    ns.ui.timer = Text(ns.ui, "GameFontHighlight", "RIGHT")
+    ns.ui.timer:SetPoint("TOPRIGHT", ns.ui, "TOPRIGHT", -56, -11)
+    ns.ui.idle = Text(ns.ui, "GameFontNormalSmall", "RIGHT")
+    ns.ui.idle:SetPoint("TOPRIGHT", ns.ui, "TOPRIGHT", -56, -26)
+    ns.ui.idle:SetTextColor(0.5, 0.52, 0.58)
+    ns.ui.idleHit = CreateFrame("Frame", nil, ns.ui)
+    ns.ui.idleHit:SetSize(110, 14)
+    ns.ui.idleHit:SetPoint("TOPRIGHT", ns.ui, "TOPRIGHT", -56, -25)
+    ns.ui.idleHit:EnableMouse(true)
+    ns.ui.idleHit:SetScript("OnEnter", function(self)
+        local s = ns.picked
+        if not s then return end
+        GameTooltip:SetOwner(self, "ANCHOR_BOTTOM")
+        GameTooltip:AddLine("Quest accepted")
+        if s.acceptedAt then
+            GameTooltip:AddLine(date("%A, %d %B %Y  %H:%M", s.acceptedAt), 1, 1, 1)
+            local ago = math.max(0, time() - s.acceptedAt)
+            local d, h, m = math.floor(ago / 86400), math.floor(ago % 86400 / 3600), math.floor(ago % 3600 / 60)
+            GameTooltip:AddLine((d > 0 and (d .. "d ") or "") .. (ago >= 3600 and (h .. "h ") or "") .. m .. "m ago", 0.6, 0.6, 0.6)
+        else
+            GameTooltip:AddLine("Not recorded (accepted before this was tracked)", 0.6, 0.6, 0.6, true)
+        end
+        GameTooltip:Show()
+    end)
+    ns.ui.idleHit:SetScript("OnLeave", function() GameTooltip:Hide() end)
+    -- the hover area must not stop the window being dragged from this spot
+    ns.ui.idleHit:RegisterForDrag("LeftButton")
+    ns.ui.idleHit:SetScript("OnDragStart", function() if not ns.db.locked then ns.ui:StartMoving() end end)
+    ns.ui.idleHit:SetScript("OnDragStop", function() ns.ui:GetScript("OnDragStop")(ns.ui) end)
+    ns.ui.close = CreateFrame("Button", nil, ns.ui, "UIPanelCloseButton")
+    ns.ui.close:SetPoint("TOPRIGHT", 2, 0)
+    ns.ui.close:HookScript("OnClick", function() ns.db.hidden = true end)
+    ns.ui.gear = CreateFrame("Button", nil, ns.ui)
+    ns.ui.gear:SetSize(16, 16)
+    ns.ui.gear:SetPoint("TOPRIGHT", ns.ui, "TOPRIGHT", -34, -9)
+    ns.ui.gear:SetNormalTexture("Interface\\Buttons\\UI-OptionsButton")
+    ns.ui.gear:SetHighlightTexture("Interface\\Buttons\\UI-OptionsButton")
+    ns.ui.gear:GetHighlightTexture():SetAlpha(0.5)
+    ns.ui.gear:SetScript("OnClick", function() ns.OpenConfig() end)
+    ns.ui.gear:SetScript("OnEnter", function(self)
+        GameTooltip:SetOwner(self, "ANCHOR_BOTTOM"); GameTooltip:AddLine("Settings"); GameTooltip:Show()
+    end)
+    ns.ui.gear:SetScript("OnLeave", function() GameTooltip:Hide() end)
+
+    -- stat tiles
+    local labels = { "Kills", "Drops", "XP", "Gold" }
+    local tw = (W - PAD * 2 - 6 * 3) / 4
+    ns.ui.tiles = {}
+    for i, label in ipairs(labels) do
+        local t = Panel(ns.ui, tw, 54)
+        t:SetPoint("TOPLEFT", PAD + (i - 1) * (tw + 6), -42)
+        t.label = Text(t, "GameFontNormalSmall"); t.label:SetPoint("TOPLEFT", 8, -7)
+        t.label:SetTextColor(0.62, 0.64, 0.7); t.label:SetText(label)
+        t.value = Text(t, "GameFontHighlightLarge"); t.value:SetPoint("TOPLEFT", 8, -20)
+        t.sub = Text(t, "GameFontNormalSmall"); t.sub:SetPoint("BOTTOMLEFT", 8, 6)
+        t.sub:SetTextColor(0.5, 0.52, 0.58)
+        ns.ui.tiles[i] = t
+    end
+    -- Drops tile tooltip: what we saw drop vs what the quest log says
+    ns.ui.tiles[2]:EnableMouse(true)
+    ns.ui.tiles[2]:SetScript("OnEnter", function(self)
+        local s = ns.picked
+        if not s or not self.qmtLog then return end
+        GameTooltip:SetOwner(self, "ANCHOR_BOTTOM")
+        GameTooltip:AddLine("Quest items", 1, 0.82, 0)
+        GameTooltip:AddDoubleLine("In quest log", tostring(self.qmtLog), 1, 1, 1, 1, 1, 1)
+        GameTooltip:AddDoubleLine("Seen dropping", tostring(self.qmtTracked or 0), 1, 1, 1, 1, 1, 1)
+        if self.qmtLog > (self.qmtTracked or 0) then
+            GameTooltip:AddLine((self.qmtLog - self.qmtTracked) .. " picked up before tracking or from an unseen source", 0.6, 0.6, 0.6, true)
+        end
+        GameTooltip:Show()
+    end)
+    ns.ui.tiles[2]:SetScript("OnLeave", function() GameTooltip:Hide() end)
+    -- XP tile tooltip: mobs + quest reward = total
+    ns.ui.tiles[3]:EnableMouse(true)
+    ns.ui.tiles[3]:SetScript("OnEnter", function(self)
+        local s = ns.picked
+        if not s then return end
+        GameTooltip:SetOwner(self, "ANCHOR_BOTTOM")
+        GameTooltip:AddLine("Quest XP", 1, 0.82, 0)
+        GameTooltip:AddDoubleLine("From mobs", tostring(self.qmtXP or 0), 1, 1, 1, 1, 1, 1)
+        if s.rewardXP then
+            GameTooltip:AddDoubleLine("Quest reward", tostring(s.rewardXP), 1, 1, 1, 1, 1, 1)
+            GameTooltip:AddDoubleLine("Total so far + reward", tostring((self.qmtXP or 0) + s.rewardXP), 1, 0.82, 0, 1, 0.82, 0)
+        else
+            GameTooltip:AddLine("Quest reward XP not available", 0.6, 0.6, 0.6)
+        end
+        GameTooltip:AddDoubleLine("Per hour", string.format("%d", self.qmtPerHr or 0), 0.7, 0.7, 0.7, 0.7, 0.7, 0.7)
+        GameTooltip:Show()
+    end)
+    ns.ui.tiles[3]:SetScript("OnLeave", function() GameTooltip:Hide() end)
+    -- Gold tile tooltip: mob gold + quest reward
+    ns.ui.tiles[4]:EnableMouse(true)
+    ns.ui.tiles[4]:SetScript("OnEnter", function(self)
+        local s = ns.picked
+        if not s then return end
+        GameTooltip:SetOwner(self, "ANCHOR_BOTTOM")
+        GameTooltip:AddLine("Quest gold", 1, 0.82, 0)
+        GameTooltip:AddDoubleLine("From mobs", CoinText(self.qmtCopper or 0), 1, 1, 1, 1, 1, 1)
+        local vt, at, haveAH = 0, 0, false
+        for _, m in pairs(s.mobs) do vt, at, haveAH = LootWorth(m.loot, vt, at, haveAH) end
+        if vt > 0 or at > 0 then
+            GameTooltip:AddDoubleLine("Vendor", CoinText(vt), 1, 0.82, 0, 1, 1, 1)
+            if haveAH then GameTooltip:AddDoubleLine("Auction", CoinText(at), 1, 0.82, 0, 1, 1, 1) end
+        end
+        if s.rewardMoney then
+            GameTooltip:AddDoubleLine("Quest reward", CoinText(s.rewardMoney), 1, 1, 1, 1, 1, 1)
+            GameTooltip:AddDoubleLine("Total so far + reward", CoinText((self.qmtCopper or 0) + s.rewardMoney), 1, 0.82, 0, 1, 0.82, 0)
+        else
+            GameTooltip:AddLine("Quest reward gold not available", 0.6, 0.6, 0.6)
+        end
+        GameTooltip:AddDoubleLine("Per hour", CoinText(self.qmtPerHr or 0), 0.7, 0.7, 0.7, 0.7, 0.7, 0.7)
+        GameTooltip:Show()
+    end)
+    ns.ui.tiles[4]:SetScript("OnLeave", function() GameTooltip:Hide() end)
+
+    -- latest find card
+    ns.ui.card = Panel(ns.ui, W - PAD * 2, 46, 0.08)
+    ns.ui.card:SetPoint("TOPLEFT", PAD, -104)
+    local bar = ns.ui.card:CreateTexture(nil, "ARTWORK")
+    ns.ui.cardBar = bar   -- gold; green once the quest is complete (set in Refresh)
+    bar:SetColorTexture(ACCENT[1], ACCENT[2], ACCENT[3], 1)
+    bar:SetPoint("TOPLEFT"); bar:SetPoint("BOTTOMLEFT"); bar:SetWidth(3)
+    ns.ui.cardTitle = Text(ns.ui.card, "GameFontHighlight"); ns.ui.cardTitle:SetPoint("TOPLEFT", 14, -9)
+    ns.ui.cardSub = Text(ns.ui.card, "GameFontNormalSmall"); ns.ui.cardSub:SetPoint("TOPLEFT", 14, -26)
+    ns.ui.cardSub:SetTextColor(0.62, 0.64, 0.7)
+    ns.ui.cardDest = Text(ns.ui.card, "GameFontNormalSmall")   -- "Hand in: ..." under cardSub once a quest is complete
+    ns.ui.cardDest:SetTextColor(0.62, 0.64, 0.7); ns.ui.cardDest:SetWordWrap(true); ns.ui.cardDest:Hide()
+    ns.ui.cardTimer = Text(ns.ui.card, "GameFontNormalSmall"); ns.ui.cardTimer:SetPoint("TOPLEFT", 14, -9)
+    ns.ui.cardTimer:Hide()
+
+    -- objective list (inside the card, above the latest line; positioned in Refresh)
+    ns.ui.objFS = {}
+    for i = 1, MAX_OBJ do
+        local fs = Text(ns.ui.card, "GameFontHighlightSmall")
+        fs:SetWidth(W - PAD * 2 - 24)
+        ns.ui.objFS[i] = fs
+    end
+
+    -- mob table (columns are offsets from the left of the row)
+    -- number columns packed to the right so the name column gets the room (right edge at 348)
+    local colX = { kills = 172, drops = 208, xp = 246, gold = 290 }
+    local colW = { kills = 32, drops = 34, xp = 40, gold = 58 }
+    local function Cols(row, header)
+        local font = header and "GameFontNormalSmall" or "GameFontHighlightSmall"
+        row.name = Text(row, font)
+        row.name:SetPoint("LEFT", 0, 0); row.name:SetWidth(166)
+        row.name:SetWordWrap(true); row.name:SetMaxLines(2)   -- a long name wraps onto a second line; the row grows to fit (see Refresh)
+        row.cols = {}
+        for _, k in ipairs({ "kills", "drops", "xp", "gold" }) do
+            local fs = Text(row, font, "RIGHT")
+            fs:SetPoint("LEFT", colX[k], 0); fs:SetWidth(colW[k])
+            row.cols[k] = fs
+        end
+    end
+    ns.ui.headRow = CreateFrame("Frame", nil, ns.ui)
+    ns.ui.headRow:SetSize(W - PAD * 2, ROW_H)
+    ns.ui.headRow:SetPoint("TOPLEFT", PAD, -158)
+    Cols(ns.ui.headRow, true)
+    ns.ui.headRow.name:SetText("Source"); ns.ui.headRow.name:SetTextColor(0.62, 0.64, 0.7)
+    for k, label in pairs({ kills = "Kills", drops = "Drops", xp = "XP", gold = "Gold" }) do
+        ns.ui.headRow.cols[k]:SetText(label); ns.ui.headRow.cols[k]:SetTextColor(0.62, 0.64, 0.7)
+    end
+    ns.ui.rows = {}
+    for i = 1, MAX_MOBS do
+        local r = CreateFrame("Frame", nil, ns.ui)
+        r:EnableMouse(true)
+        r:SetScript("OnEnter", function(self)
+            local s, name = ns.picked, self.srcName
+            if not s or not name then return end
+            local m = s.mobs[name]
+            GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+            GameTooltip:AddLine(name, 1, 0.82, 0)
+            if m then
+                local isSpot = s.fishing and s.isObject and s.isObject[name]
+                GameTooltip:AddDoubleLine(isSpot and "Catches" or "Kills", tostring(m.kills), 0.7, 0.7, 0.7, 1, 1, 1)
+                GameTooltip:AddDoubleLine("Drops", tostring(m.drops), 0.7, 0.7, 0.7, 1, 1, 1)
+            end
+            local list = {}
+            for itemName, e in pairs(m and m.loot or {}) do list[#list + 1] = { name = itemName, e = e } end
+            table.sort(list, function(a, b)
+                if a.e.count ~= b.e.count then return a.e.count > b.e.count end
+                return a.name < b.name
+            end)
+            if #list == 0 then
+                GameTooltip:AddLine("No items recorded yet", 0.6, 0.6, 0.6)
+            else
+                GameTooltip:AddLine(" ")
+                GameTooltip:AddLine("Items dropped", 0.62, 0.64, 0.7)
+                -- laid out like Auctionator's own item tooltip: link, then Vendor / Auction lines
+                local hasAuctionator = Auctionator and Auctionator.API and Auctionator.API.v1
+                for _, it in ipairs(list) do
+                    local v, a = ItemWorth(it.e.link, it.name)
+                    local n = it.e.count
+                    local suffix = n > 1 and (" |cffffffff(x" .. n .. ")|r") or ""
+                    GameTooltip:AddLine(it.e.link or it.name)
+                    if v and v > 0 then
+                        GameTooltip:AddDoubleLine("Vendor" .. suffix, "|cffffffff" .. CoinText(v * n) .. "|r")
+                    end
+                    if hasAuctionator then
+                        GameTooltip:AddDoubleLine("Auction" .. suffix,
+                            "|cffffffff" .. (a and CoinText(a * n) or "Unknown  ") .. "|r")
+                    end
+                end
+                local vt, at, haveAH = LootWorth(m.loot, 0, 0, false)
+                GameTooltip:AddLine(" ")
+                GameTooltip:AddDoubleLine("Total vendor", "|cffffffff" .. CoinText(vt) .. "|r")
+                if haveAH then
+                    GameTooltip:AddDoubleLine("Total auction", "|cffffffff" .. CoinText(at) .. "|r")
+                end
+            end
+            GameTooltip:Show()
+        end)
+        r:SetScript("OnLeave", function() GameTooltip:Hide() end)
+        r:SetSize(W - PAD * 2, ROW_H)
+        r:SetPoint("TOPLEFT", PAD, -158 - ROW_H * i)
+        Cols(r, false)
+        ns.ui.rows[i] = r
+    end
+    ns.ui.more = Text(ns.ui, "GameFontNormalSmall"); ns.ui.more:SetTextColor(0.5, 0.52, 0.58)
+    ns.ui:EnableMouseWheel(true)
+    ns.ui:SetScript("OnMouseWheel", function(_, delta)
+        ns.scrollOffset = ns.scrollOffset - delta
+        ns.Refresh()
+    end)
+
+    -- footer
+    ns.ui.foot = Text(ns.ui, "GameFontNormalSmall")
+    ns.ui.foot:SetTextColor(0.5, 0.52, 0.58)
+
+    -- level progress bar: [current xp | xp from completed quests | remaining]
+    local bw = W - PAD * 2
+    ns.ui.xpBar = CreateFrame("Frame", nil, ns.ui)
+    ns.ui.xpBar:SetSize(bw, 6)
+    ns.ui.xpBar:EnableMouse(true)
+    ns.ui.xpBar.bg = ns.ui.xpBar:CreateTexture(nil, "BACKGROUND")
+    ns.ui.xpBar.bg:SetAllPoints(); ns.ui.xpBar.bg:SetColorTexture(1, 1, 1, 0.08)
+    ns.ui.xpBar.cur = ns.ui.xpBar:CreateTexture(nil, "ARTWORK")
+    ns.ui.xpBar.cur:SetColorTexture(0.25, 0.55, 1, 0.95)
+    ns.ui.xpBar.cur:SetPoint("TOPLEFT"); ns.ui.xpBar.cur:SetPoint("BOTTOMLEFT")
+    ns.ui.xpBar.pend = ns.ui.xpBar:CreateTexture(nil, "ARTWORK")
+    ns.ui.xpBar.pend:SetColorTexture(0.3, 0.85, 0.4, 0.95)
+    ns.ui.xpBar.pend:SetPoint("TOPLEFT", ns.ui.xpBar.cur, "TOPRIGHT"); ns.ui.xpBar.pend:SetPoint("BOTTOMLEFT", ns.ui.xpBar.cur, "BOTTOMRIGHT")
+    ns.ui.xpBar.mine = ns.ui.xpBar:CreateTexture(nil, "ARTWORK", nil, 1)   -- the shown quest's share of the green, when it's complete
+    ns.ui.xpBar.mine:SetColorTexture(0.6, 1, 0.65, 0.95)
+    ns.ui.xpBar.mine:Hide()
+    ns.ui.xpBar.prog = {}   -- one per quest in progress, after the green: its reward, coloured by how far along it is
+    ns.ui.xpBar.div = {}
+    local function ShowXPTooltip(self)
+        local xp, mx = UnitXP("player"), UnitXPMax("player")
+        if not mx or mx <= 0 then return end
+        GameTooltip:SetOwner(self, "ANCHOR_TOP")
+        GameTooltip:AddLine("Level " .. (UnitLevel("player") or "?") .. " progress", 1, 0.82, 0)
+        GameTooltip:AddDoubleLine("Current", string.format("%d / %d (%.0f%%)", xp, mx, xp / mx * 100), 0.4, 0.7, 1, 1, 1, 1)
+        GameTooltip:AddDoubleLine("Completed quests", string.format("+%d (%.0f%%)", ns.pendingXP, ns.pendingXP / mx * 100), 0.4, 0.9, 0.5, 1, 1, 1)
+        if #completedQuests > 0 then
+            if IsShiftKeyDown() then
+                -- the completed quests by zone, in quest log order, with what each one pays
+                local lastZone
+                GameTooltip:AddLine(" ")
+                for _, c in ipairs(completedQuests) do
+                    local zone = c.zone or "Other"
+                    if zone ~= lastZone then
+                        GameTooltip:AddLine(zone, 0.62, 0.64, 0.7)
+                        lastZone = zone
+                    end
+                    local reward = {}
+                    if c.xp > 0 then reward[#reward + 1] = "+" .. c.xp .. " XP" end
+                    if c.copper > 0 then reward[#reward + 1] = CoinText(c.copper) end
+                    GameTooltip:AddDoubleLine("  " .. c.title, #reward > 0 and table.concat(reward, "   ") or "-", 0.85, 0.85, 0.85, 0.4, 0.9, 0.5)
+                end
+                GameTooltip:AddLine(" ")
+            end
+        end
+        GameTooltip:AddDoubleLine("After turn-ins", string.format("%d / %d", xp + ns.pendingXP, mx), 0.7, 0.7, 0.7, 1, 1, 1)
+        if ns.focusXP > 0 then
+            GameTooltip:AddDoubleLine("If shown quest is done", string.format("+%d -> %d / %d", ns.focusXP, xp + ns.pendingXP + ns.focusXP, mx), 0.7, 0.7, 0.7, 1, 1, 1)
+        end
+        if ns.trackedXP > ns.focusXP then
+            GameTooltip:AddDoubleLine("If all quests on the bar are done", string.format("+%d -> %d / %d", ns.trackedXP, xp + ns.pendingXP + ns.trackedXP, mx), 0.7, 0.7, 0.7, 1, 1, 1)
+        end
+        GameTooltip:AddDoubleLine("Remaining", tostring(math.max(0, mx - xp - ns.pendingXP)), 0.7, 0.7, 0.7, 1, 1, 1)
+        GameTooltip:AddLine(" ")
+        GameTooltip:AddLine("This session (quest related)", 1, 0.82, 0)
+        GameTooltip:AddDoubleLine("Quests completed", string.format("%d (%d turned in)", ns.completeCount + login.turnedIn, login.turnedIn), 0.7, 0.7, 0.7, 1, 1, 1)
+        GameTooltip:AddDoubleLine("XP earned", tostring(login.xp), 0.7, 0.7, 0.7, 1, 1, 1)
+        GameTooltip:AddDoubleLine("Gold earned", CoinText(login.copper), 0.7, 0.7, 0.7, 1, 1, 1)
+        local factions = {}
+        for name in pairs(login.rep) do factions[#factions + 1] = name end
+        if #factions == 0 then
+            GameTooltip:AddDoubleLine("Reputation gained", "none yet", 0.7, 0.7, 0.7, 0.5, 0.52, 0.58)
+        else
+            table.sort(factions, function(a, b)
+                if login.rep[a] ~= login.rep[b] then return login.rep[a] > login.rep[b] end
+                return a < b
+            end)
+            GameTooltip:AddLine(" ")
+            GameTooltip:AddLine("Reputation gained", 1, 0.82, 0)
+            local standings = FactionStandings()
+            for _, name in ipairs(factions) do
+                local v = login.rep[name]
+                local c = StandingColor(standings[name])
+                local text = (v >= 0 and "+" or "") .. v
+                if c then
+                    GameTooltip:AddDoubleLine(name, text, c.r, c.g, c.b, c.r, c.g, c.b)
+                else   -- standing unknown (its header is collapsed in the reputation window)
+                    GameTooltip:AddDoubleLine(name, text, 0.7, 0.7, 0.7, v >= 0 and 0.4 or 1, v >= 0 and 0.9 or 0.4, v >= 0 and 0.5 or 0.4)
+                end
+            end
+        end
+        local hintShift = #completedQuests > 0 and not IsShiftKeyDown()
+        local hintAlt = self.segs and #self.segs > 0
+        if hintShift or hintAlt then GameTooltip:AddLine(" ") end
+        if hintShift then GameTooltip:AddLine("Hold Shift to list the completed quests", 0.5, 0.52, 0.58) end
+        if hintAlt then
+            GameTooltip:AddLine("Hold Alt over a quest's part of the bar for its details", 0.5, 0.52, 0.58)
+            GameTooltip:AddLine("Right-click a quest's part to open it in the quest log", 0.5, 0.52, 0.58)
+        end
+        GameTooltip:Show()
+    end
+    -- the quest share (segment) of the bar under the cursor
+    local function SegmentAt(self)
+        local segs = self.segs
+        if not segs or not GetCursorPosition then return end
+        local cx = GetCursorPosition()
+        local left, scale = self:GetLeft(), self:GetEffectiveScale()
+        if type(cx) ~= "number" or type(left) ~= "number" or type(scale) ~= "number" or scale <= 0 then return end
+        local x = cx / scale - left
+        for i, g in ipairs(segs) do
+            if x >= g.x0 and x < g.x1 then return i, g end
+        end
+    end
+    -- Alt tooltip: one quest's details
+    local function ShowSegmentTooltip(self, g)
+        local s = ns.db.quests[g.title]
+        GameTooltip:SetOwner(self, "ANCHOR_TOP")
+        GameTooltip:AddLine(g.title, 1, 0.82, 0)
+        if s and s.zone then GameTooltip:AddLine(s.zone, 0.62, 0.64, 0.7) end
+        if g.progress then
+            local r, gr, b = QuestBarRGB(g.frac or 0)
+            GameTooltip:AddLine(string.format("In progress: %d%% done", math.floor((g.frac or 0) * 100 + 0.5)), r, gr, b)
+        else
+            GameTooltip:AddLine("Complete, ready to hand in", 0.4, 0.9, 0.5)
+        end
+        if s and s.complete and s.destination then GameTooltip:AddLine("Hand in: " .. s.destination, 0.85, 0.85, 0.85, true) end
+        local desc = QuestDescription(g.questId or (s and s.questId))
+        if desc then
+            desc = desc:gsub("%s+", " ")
+            if #desc > 320 then desc = desc:sub(1, 320):gsub("%s+%S*$", "") .. "..." end   -- the first few lines
+            GameTooltip:AddLine(" ")
+            GameTooltip:AddLine(desc, 0.75, 0.72, 0.62, true)
+            GameTooltip:AddLine(" ")
+        end
+        if s then
+            for _, o in ipairs(s.objectives or {}) do
+                local a, b = (o.text or ""):match("(%d+)%s*/%s*(%d+)")
+                local done = s.complete or (a and tonumber(a) >= tonumber(b))
+                GameTooltip:AddLine("  " .. (o.text or o.name or ""), done and 0.4 or 0.85, done and 0.9 or 0.85, done and 0.5 or 0.85, true)
+            end
+            if s.otherText and not s.complete then GameTooltip:AddLine(s.otherText, 0.85, 0.85, 0.85, true) end
+        end
+        local reward = {}
+        if (g.xp or 0) > 0 then reward[#reward + 1] = "+" .. g.xp .. " XP" end
+        local money = s and s.rewardMoney or 0
+        if money > 0 then reward[#reward + 1] = CoinText(money) end
+        if #reward > 0 then GameTooltip:AddDoubleLine("Reward", table.concat(reward, "   "), 0.7, 0.7, 0.7, 0.4, 0.9, 0.5) end
+        GameTooltip:AddLine(" ")
+        if g.shown then
+            GameTooltip:AddLine("Shown in the window", 0.5, 0.52, 0.58)
+        else
+            GameTooltip:AddLine("Alt-click to focus this quest", 0.5, 0.52, 0.58)
+        end
+        GameTooltip:AddLine("Right-click to open it in the quest log", 0.5, 0.52, 0.58)
+        GameTooltip:Show()
+    end
+    -- focus a quest from the bar: the game's tracker focus, or the /qmt focus lock if one is set
+    local function FocusQuest(title)
+        local s = ns.db.quests[title]
+        local id = s and s.questId
+        if ns.db.focus and ns.db.focus ~= "" then
+            ns.db.focus = title
+        elseif id and C_SuperTrack and C_SuperTrack.SetSuperTrackedQuestID then
+            C_SuperTrack.SetSuperTrackedQuestID(id)
+        elseif id and SetSuperTrackedQuestID then
+            SetSuperTrackedQuestID(id)
+        else
+            ns.db.focus = title
+        end
+        ns.Refresh()
+    end
+    -- open the quest log on a quest. Forever's log lives on the world map, and opening it there from addon code taints
+    -- the map, so select the quest and open the map to it (as Questie does); a standalone log is opened and scrolled.
+    local function OpenQuestInLog(questId)
+        if not questId then return end
+        if InCombatLockdown and InCombatLockdown() then print_("Can't open the quest log in combat."); return end
+        if InputUtil and InputUtil.IsGamepadUIEnabled and InputUtil.IsGamepadUIEnabled() then
+            print_("Can't open the quest log from an addon in controller mode."); return
+        end
+        local forever = WOW_PROJECT_CAMELOT and WOW_PROJECT_ID == WOW_PROJECT_CAMELOT
+        local logFrame = QuestLogExFrame or ClassicQuestLog or QuestLogFrame
+        if forever and C_QuestLog and C_QuestLog.SetSelectedQuest then
+            C_QuestLog.SetSelectedQuest(questId)
+            local map = GetQuestUiMapID and GetQuestUiMapID(questId)
+            if (not map or map == 0) and C_QuestLog.GetNextWaypoint then map = C_QuestLog.GetNextWaypoint(questId) end
+            if (not map or map == 0) and C_Map and C_Map.GetBestMapForUnit then map = C_Map.GetBestMapForUnit("player") end
+            if not map or map == 0 then return end
+            if C_Map and C_Map.OpenWorldMap then C_Map.OpenWorldMap(map)
+            elseif WorldMapFrame then WorldMapFrame:Show(); WorldMapFrame:SetMapID(map) end
+        elseif QuestMapFrame_OpenToQuestDetails and not logFrame then
+            QuestMapFrame_OpenToQuestDetails(questId)
+        elseif logFrame then
+            local index = (C_QuestLog and C_QuestLog.GetLogIndexForQuestID and C_QuestLog.GetLogIndexForQuestID(questId))
+                or (GetQuestLogIndexByID and GetQuestLogIndexByID(questId))
+            if not index or index == 0 then return end
+            if SelectQuestLogEntry then SelectQuestLogEntry(index) end
+            if QuestLog_SetSelection then pcall(QuestLog_SetSelection, index) end
+            local bar = (QuestLogListScrollFrame and QuestLogListScrollFrame.ScrollBar) or QuestLogListScrollFrameScrollBar
+            if bar and bar.GetValueStep then
+                local step = bar:GetValueStep()
+                bar:SetValue(math.max(0, index * step - step * 3))   -- a few lines of context above it
+            end
+            if not logFrame:IsShown() then ShowUIPanel(logFrame) end
+            if QuestLog_UpdateQuestDetails then pcall(QuestLog_UpdateQuestDetails) end
+            if QuestLog_Update then pcall(QuestLog_Update) end
+        end
+    end
+    local function ShowBarTooltip(self)
+        local _, g
+        if IsAltKeyDown and IsAltKeyDown() then _, g = SegmentAt(self) end
+        if g then ShowSegmentTooltip(self, g) else ShowXPTooltip(self) end
+    end
+    ns.ui.xpBar:SetScript("OnEnter", function(self)
+        self.qmtHover, self.qmtShift = true, IsShiftKeyDown() and true or false
+        self.qmtSeg = (IsAltKeyDown and IsAltKeyDown()) and SegmentAt(self) or nil
+        ShowBarTooltip(self)
+    end)
+    ns.ui.xpBar:SetScript("OnLeave", function(self) self.qmtHover = false; GameTooltip:Hide() end)
+    -- pressing or releasing Shift or Alt while hovering switches tooltips; with Alt, so does moving to another quest's share.
+    -- Checked every frame while hovered: MODIFIER_STATE_CHANGED isn't reliably delivered on this client.
+    ns.ui.xpBar:SetScript("OnUpdate", function(self)
+        if not self.qmtHover then return end
+        local shift = IsShiftKeyDown() and true or false
+        local seg = (IsAltKeyDown and IsAltKeyDown()) and SegmentAt(self) or nil
+        if shift ~= self.qmtShift or seg ~= self.qmtSeg then
+            self.qmtShift, self.qmtSeg = shift, seg
+            ShowBarTooltip(self)
+        end
+    end)
+    -- Alt-click a quest's share to focus it
+    ns.ui.xpBar:SetScript("OnMouseUp", function(self, button)
+        if button == "RightButton" then   -- right-click a quest's share to open it in the quest log
+            local _, g = SegmentAt(self)
+            if g then OpenQuestInLog(g.questId) end
+            return
+        end
+        if button ~= "LeftButton" or not (IsAltKeyDown and IsAltKeyDown()) then return end
+        local _, g = SegmentAt(self)
+        if g and not g.shown then
+            FocusQuest(g.title)
+            self.qmtSeg = nil   -- redraw the tooltip on the next frame
+        end
+    end)
+
+    if ns.db.pos then
+        ns.ui:ClearAllPoints()
+        ns.ui:SetPoint(ns.db.pos[1], UIParent, ns.db.pos[2], ns.db.pos[3], ns.db.pos[4])
+    end
+    if ns.db.hidden then ns.ui:Hide() end
+end
+
+-- all mobs we associate with this quest (matched + Questie-listed)
+local function QuestMobNames(s)
+    local set, names = {}, {}
+    for name in pairs(s.members) do set[name] = true end
+    if s.known then for name in pairs(s.known) do set[name] = true end end
+    if s.knownObjs then for name in pairs(s.knownObjs) do set[name] = true end end
+    for name in pairs(set) do names[#names + 1] = name end
+    table.sort(names, function(a, b)
+        -- most drops first, then most kills
+        local ma, mb = s.mobs[a] or {}, s.mobs[b] or {}
+        local ia, ib = ma.items or 0, mb.items or 0
+        if ia ~= ib then return ia > ib end
+        local da, db_ = ma.drops or 0, mb.drops or 0
+        if da ~= db_ then return da > db_ end
+        local ka, kb = ma.kills or 0, mb.kills or 0
+        if ka ~= kb then return ka > kb end
+        return a < b
+    end)
+    return names
+end
+
+-- for the addon's other files
+ns.BuildUI, ns.QuestMobNames, ns.WHITE, ns.ACCENT, ns.W = BuildUI, QuestMobNames, WHITE, ACCENT, W
+ns.PAD, ns.MAX_MOBS, ns.MAX_OBJ, ns.OBJ_H, ns.PROGRESS_STOPS = PAD, MAX_MOBS, MAX_OBJ, OBJ_H, PROGRESS_STOPS
+ns.ProgressColor, ns.QuestBarRGB, ns.ROW_H, ns.ObjectIcon, ns.ShortMoney = ProgressColor, QuestBarRGB, ROW_H, ObjectIcon, ShortMoney
+ns.Ago, ns.FactionStandings, ns.Text = Ago, FactionStandings, Text

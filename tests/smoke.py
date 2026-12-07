@@ -7,9 +7,12 @@ turn-in counting and the settings window. Needs Python with the `lupa` package:
     py tests/smoke.py
 """
 import os
-import lupa
+try:
+    import lupa.lua51 as lupa   # the Lua version WoW runs: catches its limits, like 60 upvalues a function
+except ImportError:
+    import lupa
 
-os.chdir(os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))   # the addon file is read from the repo root
+os.chdir(os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))   # the addon files are read from the repo root
 l=lupa.LuaRuntime()
 l.execute(r'''
 local t0=0
@@ -86,6 +89,7 @@ LOOT_ITEM_CREATED_SELF="You create: %s."
 LOOT_ITEM_PUSHED_SELF_MULTIPLE="You receive item: %sx%d."
 COMBATLOG_XPGAIN_FIRSTPERSON="%s dies, you gain %d experience."
 SlashCmdList={}
+table.pack=table.pack or function(...) return {n=select("#",...),...} end; table.unpack=table.unpack or unpack
 local pc=pcall
 function pcall(f,...) local a={...}; local r=table.pack(xpcall(function() return f(table.unpack(a)) end, debug.traceback)); if not r[1] then print("PCALL ERR",r[2]) end return table.unpack(r,1,r.n) end
 
@@ -93,7 +97,12 @@ local qcbs={}
 Questie={API={Enums={QuestUpdateTriggerReason={QUEST_ACCEPTED=1,QUEST_UPDATED=2,QUEST_TURNED_IN=3,QUEST_ABANDONED=4}},
   RegisterForQuestUpdates=function(cb) table.insert(qcbs,cb) end}}
 function GetNumQuestLogRewards() return 0 end
-assert(load(io.open("QuestMobTracker.lua"):read("*a"),"@Q"))("QuestMobTracker",{})
+-- the addon's files, in the order the TOC lists them, sharing one table as in the game
+local ns = {}
+for line in io.lines("QuestMobTracker.toc") do
+  local file = line:match("^([%w_]+%.lua)%s*$")
+  if file then assert((loadstring or load)(io.open(file):read("*a"), "@" .. file))("QuestMobTracker", ns) end
+end
 local f=frames[1]; local ev=f._s.OnEvent
 QuestMobTrackerDB=nil
 Minimap=stub(); Minimap.GetWidth=function() return 140 end

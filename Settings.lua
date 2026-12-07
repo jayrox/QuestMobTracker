@@ -1,0 +1,334 @@
+-- Quest Mob Tracker: Settings window, minimap button and slash commands
+
+local _, ns = ...
+local ACCENT, cleuSeen, dbg, Debug, FormatTime = ns.ACCENT, ns.cleuSeen, ns.dbg, ns.Debug, ns.FormatTime
+local killVia, Money, PauseInEmptyZones, pending, print_ = ns.killVia, ns.Money, ns.PauseInEmptyZones, ns.pending, ns.print_
+local QuestieProfile, QuestieZoneOnly, ScanQuests, SetQuestieZoneOnly, Text = ns.QuestieProfile, ns.QuestieZoneOnly, ns.ScanQuests, ns.SetQuestieZoneOnly, ns.Text
+local UpdateZone, Version, WHITE, ZoneDebug, zt = ns.UpdateZone, ns.Version, ns.WHITE, ns.ZoneDebug, ns.zt
+
+---------------------------------------------------------------------------
+-- Settings window (gear button, /qmt config, and an entry in the game's AddOns options)
+---------------------------------------------------------------------------
+-- clears every tracked session, and the in-memory stats of mobs not yet tied to a quest
+local function ResetSessions()
+    ns.db.quests = {}
+    wipe(pending)
+    ScanQuests()
+    ns.Refresh()
+    print_("All sessions reset.")
+end
+
+local config
+ns.OpenConfig = function()
+    if config then config:SetShown(not config:IsShown()); return end
+    config = CreateFrame("Frame", "QMTConfig", UIParent, BackdropTemplateMixin and "BackdropTemplate" or nil)
+    config:SetSize(300, 402)
+    config:SetPoint("CENTER")
+    config:SetFrameStrata("DIALOG")
+    config:SetMovable(true); config:EnableMouse(true); config:SetClampedToScreen(true)
+    config:RegisterForDrag("LeftButton")
+    config:SetScript("OnDragStart", config.StartMoving)
+    config:SetScript("OnDragStop", config.StopMovingOrSizing)
+    config:SetBackdrop({ bgFile = WHITE, edgeFile = WHITE, edgeSize = 1 })
+    config:SetBackdropColor(0.06, 0.07, 0.09, 0.96)
+    config:SetBackdropBorderColor(0, 0, 0, 1)
+    table.insert(UISpecialFrames, "QMTConfig")   -- Escape closes it
+
+    local line = config:CreateTexture(nil, "ARTWORK")
+    line:SetColorTexture(ACCENT[1], ACCENT[2], ACCENT[3], 1)
+    line:SetPoint("TOPLEFT"); line:SetPoint("TOPRIGHT"); line:SetHeight(2)
+    local title = Text(config, "GameFontNormalLarge")
+    title:SetPoint("TOPLEFT", 16, -14); title:SetText("Quest Mob Tracker")
+    title:SetTextColor(ACCENT[1], ACCENT[2], ACCENT[3])
+    local x = CreateFrame("Button", nil, config, "UIPanelCloseButton")
+    x:SetPoint("TOPRIGHT", 2, 0)
+
+    local function Slider(name, label, y, lo, hi, step, get, set)
+        local sl = CreateFrame("Slider", "QMTConfig" .. name, config, "OptionsSliderTemplate")
+        sl:SetPoint("TOPLEFT", 20, y); sl:SetWidth(260)
+        sl:SetMinMaxValues(lo, hi); sl:SetValueStep(step)
+        if sl.SetObeyStepOnDrag then sl:SetObeyStepOnDrag(true) end
+        local function Part(k) local v = sl[k] or _G[sl:GetName() .. k]; return type(v) == "table" and v or nil end
+        local text, low, high = Part("Text"), Part("Low"), Part("High")
+        if low then low:SetText(lo) end
+        if high then high:SetText(hi) end
+        sl:SetValue(get())
+        if text then text:SetText(string.format("%s: %.2f", label, get())) end
+        sl:SetScript("OnValueChanged", function(_, v)
+            v = math.floor(v / step + 0.5) * step
+            set(v)
+            if text then text:SetText(string.format("%s: %.2f", label, v)) end
+        end)
+    end
+    Slider("Scale", "Size", -58, 0.4, 2, 0.05, function() return ns.db.scale or 0.85 end,
+        function(v) ns.db.scale = v; ns.ui:SetScale(v) end)
+    Slider("Alpha", "Background", -104, 0, 1, 0.05, function() return ns.db.alpha or 0.6 end,
+        function(v)
+            ns.db.alpha = v
+            ns.ui:SetBackdropColor(0.06, 0.07, 0.09, v)
+            ns.ui:SetBackdropBorderColor(0, 0, 0, math.min(1, v + 0.2))
+        end)
+
+    local function Check(name, label, y, get, set, x)
+        local cb = CreateFrame("CheckButton", "QMTConfig" .. name, config, "UICheckButtonTemplate")
+        cb:SetPoint("TOPLEFT", x or 14, y); cb:SetSize(26, 26)
+        local text = cb.Text or _G[cb:GetName() .. "Text"]
+        if type(text) ~= "table" then text = nil end
+        if text then text:SetText(label); text:SetFontObject("GameFontHighlight") end
+        cb:SetChecked(get())
+        cb:SetScript("OnClick", function(self) set(self:GetChecked() and true or false) end)
+        cb:SetScript("OnShow", function(self) self:SetChecked(get()) end)   -- it may have changed elsewhere
+        return cb
+    end
+    Check("Lock", "Lock window position", -140, function() return ns.db.locked end, function(v) ns.db.locked = v end)
+    Check("Chat", "Show chat messages", -168, function() return not ns.db.quiet end, function(v) ns.db.quiet = not v end)
+    Check("Minimap", "Show minimap button", -196, function() return not ns.db.hideMinimap end,
+        function(v) ns.db.hideMinimap = not v; if ns.UpdateMinimapButton then ns.UpdateMinimapButton() end end)
+    -- Questie settings: always listed, greyed out without Questie. "Track every quest" works either way.
+    local zoneCb, pauseCb, trackCb, otherCb
+    local function UpdateQuestieChecks()
+        local has = QuestieProfile() ~= nil
+        local function SetUsable(cb, on)
+            if on then cb:Enable() else cb:Disable() end
+            local text = cb.Text or _G[cb:GetName() .. "Text"]
+            if type(text) == "table" then
+                local c = on and 1 or 0.5
+                text:SetTextColor(c, c, c)
+            end
+        end
+        zoneCb:SetChecked(has and QuestieZoneOnly())
+        pauseCb:SetChecked(PauseInEmptyZones())
+        trackCb:SetChecked(ns.db.trackZoneQuests and true or false)
+        SetUsable(zoneCb, has)
+        SetUsable(pauseCb, has and QuestieZoneOnly())
+        SetUsable(trackCb, true)
+        otherCb:SetChecked(ns.db.untrackOtherZones and true or false)
+        SetUsable(otherCb, ns.db.trackZoneQuests and true or false)
+    end
+    local function Tip(cb, title, body, worksWithout)
+        if cb.SetMotionScriptsWhileDisabled then cb:SetMotionScriptsWhileDisabled(true) end   -- tooltip even when greyed
+        cb:SetScript("OnEnter", function(self)
+            GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+            GameTooltip:AddLine(title)
+            GameTooltip:AddLine(body, 1, 1, 1, true)
+            if not worksWithout and not QuestieProfile() then GameTooltip:AddLine("Needs Questie.", 1, 0.3, 0.3) end
+            GameTooltip:Show()
+        end)
+        cb:SetScript("OnLeave", function() GameTooltip:Hide() end)
+    end
+    zoneCb = Check("Zone", "Questie tracker: this zone only", -224, QuestieZoneOnly,
+        function(v) SetQuestieZoneOnly(v); UpdateQuestieChecks(); ns.Refresh() end)
+    Tip(zoneCb, "Only Show Quests In Current Zone",
+        "Questie's own tracker setting. Its tracker lists only the tracked quests of the zone you're in; the others "
+        .. "stay tracked and on the map. This window then shows one of this zone's quests when nothing else is going on.")
+    pauseCb = Check("ZonePause", "Show all quests in towns", -252, PauseInEmptyZones,
+        function(v) ns.db.pauseInTown = v; UpdateZone() end, 34)
+    Tip(pauseCb, "Show all quests in towns",
+        "In a zone with none of your tracked quests, like a city, \"this zone only\" would leave Questie's tracker "
+        .. "empty. With this on it lists every quest there instead, and goes back to this zone only in the next zone "
+        .. "that has one.")
+    trackCb = Check("ZoneTrack", "Track every quest in the zone", -280, function() return ns.db.trackZoneQuests end,
+        function(v) ns.db.trackZoneQuests = v; UpdateQuestieChecks(); if v then zt.stripped = nil; UpdateZone() end end)
+    Tip(trackCb, "Track every quest in the zone",
+        "Tracks every quest of the zone you enter, and untracks them again when you leave. Quests you tracked "
+        .. "yourself, and the quest you have focused, stay as they are, unless the game's limit on tracked quests is "
+        .. "reached: then the lowest-level quests from other zones are untracked, only as many as this zone needs. With Questie it also tracks quests from other zones with an open objective "
+        .. "or their hand-in there.", true)
+    otherCb = Check("ZoneOther", "Untrack quests from other zones", -308, function() return ns.db.untrackOtherZones end,
+        function(v) ns.db.untrackOtherZones = v or nil; if v then zt.stripped = nil; UpdateZone() end end, 34)
+    Tip(otherCb, "Untrack quests from other zones",
+        "When you enter a zone, untracks every quest that isn't this zone's, including ones you tracked yourself, so "
+        .. "only this zone's quests are tracked. The quest you have focused stays. A quest you track by hand afterwards "
+        .. "stays until you enter another zone.", true)
+    zoneCb:SetScript("OnShow", UpdateQuestieChecks)   -- Questie's setting may have changed in its own options
+    UpdateQuestieChecks()
+
+    local reset = CreateFrame("Button", nil, config, "UIPanelButtonTemplate")
+    reset:SetSize(150, 24); reset:SetPoint("BOTTOMLEFT", 18, 16)
+    reset:SetText("Reset all sessions")
+    StaticPopupDialogs["QMT_RESET"] = {
+        text = "Reset all tracked quest sessions?\nKills, drops, XP, gold and times are cleared.",
+        button1 = YES or "Yes", button2 = NO or "No",
+        OnAccept = function() ResetSessions() end,
+        timeout = 0, whileDead = true, hideOnEscape = true, preferredIndex = 3,
+    }
+    reset:SetScript("OnClick", function() StaticPopup_Show("QMT_RESET") end)
+    local hint = Text(config, "GameFontNormalSmall")
+    hint:SetPoint("BOTTOMLEFT", 18, 48); hint:SetTextColor(0.5, 0.52, 0.58)
+    hint:SetText("Drag the window to move it.")
+    local ver = Text(config, "GameFontNormalSmall")
+    ver:SetPoint("BOTTOMRIGHT", -14, 6); ver:SetTextColor(0.5, 0.52, 0.58)
+    ver:SetText("Version " .. tostring(Version()))
+end
+
+ns.RegisterOptions = function()
+    local panel = CreateFrame("Frame")
+    panel.name = "Quest Mob Tracker"
+    local btn = CreateFrame("Button", nil, panel, "UIPanelButtonTemplate")
+    btn:SetSize(170, 24); btn:SetPoint("TOPLEFT", 16, -16)
+    btn:SetText("Open settings")
+    btn:SetScript("OnClick", function() ns.OpenConfig() end)
+    if Settings and Settings.RegisterCanvasLayoutCategory then
+        Settings.RegisterAddOnCategory(Settings.RegisterCanvasLayoutCategory(panel, panel.name))
+    elseif InterfaceOptions_AddCategory then
+        InterfaceOptions_AddCategory(panel)
+    end
+end
+
+---------------------------------------------------------------------------
+-- Minimap button: click toggles the window, right-click opens its menu (turn-in run, settings), drag to move it round the minimap
+---------------------------------------------------------------------------
+local minimapBtn
+local function PlaceMinimapButton()
+    local a = math.rad(ns.db.minimapAngle or 215)
+    local r = (Minimap:GetWidth() / 2) + 5
+    minimapBtn:ClearAllPoints()
+    minimapBtn:SetPoint("CENTER", Minimap, "CENTER", math.cos(a) * r, math.sin(a) * r)
+end
+
+ns.UpdateMinimapButton = function()
+    if not Minimap then return end
+    if not minimapBtn then
+        minimapBtn = CreateFrame("Button", "QMTMinimapButton", Minimap)
+        minimapBtn:SetSize(31, 31)
+        minimapBtn:SetFrameStrata("MEDIUM"); minimapBtn:SetFrameLevel(8)
+        minimapBtn:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+        minimapBtn:RegisterForDrag("LeftButton")
+        local icon = minimapBtn:CreateTexture(nil, "ARTWORK")
+        icon:SetTexture("Interface\\AddOns\\QuestMobTracker\\icon")
+        icon:SetSize(20, 20); icon:SetPoint("CENTER", 0, 1)
+        local ring = minimapBtn:CreateTexture(nil, "OVERLAY")
+        ring:SetTexture("Interface\\Minimap\\MiniMap-TrackingBorder")
+        ring:SetSize(53, 53); ring:SetPoint("TOPLEFT")
+        minimapBtn:SetHighlightTexture("Interface\\Minimap\\UI-Minimap-ZoomButton-Highlight")
+        minimapBtn:SetScript("OnClick", function(self, button)
+            if button == "RightButton" then
+                -- a small menu; without the game's menu API (older clients), straight to settings
+                if not (MenuUtil and MenuUtil.CreateContextMenu) then pcall(ns.OpenConfig); return end
+                MenuUtil.CreateContextMenu(self, function(_, root)
+                    root:CreateTitle("Quest Mob Tracker")
+                    root:CreateCheckbox("Show the window", function() return ns.ui:IsShown() end, function()
+                        ns.db.hidden = ns.ui:IsShown(); ns.ui:SetShown(not ns.db.hidden)
+                    end)
+                    if ns.db.turnInRun then
+                        root:CreateButton("Stop the turn-in run", function() zt.EndRun("Turn-in run stopped.") end)
+                    else
+                        local b = root:CreateButton(ns.completeCount > 0
+                            and string.format("Start a turn-in run (%d to hand in)", ns.completeCount)
+                            or "Start a turn-in run (nothing to hand in)", function() zt.StartRun() end)
+                        if b and b.SetEnabled then b:SetEnabled(ns.completeCount > 0) end
+                    end
+                    root:CreateButton("Settings", function() pcall(ns.OpenConfig) end)
+                end)
+            elseif ns.ui:IsShown() then
+                ns.db.hidden = true; ns.ui:Hide()
+            else
+                ns.db.hidden = false; ns.ui:Show()
+            end
+        end)
+        minimapBtn:SetScript("OnDragStart", function(self)
+            self:SetScript("OnUpdate", function()
+                local mx, my = Minimap:GetCenter()
+                local px, py = GetCursorPosition()
+                local s = Minimap:GetEffectiveScale()   -- GetCenter is in the minimap's own scale
+                ns.db.minimapAngle = math.deg(math.atan2(py / s - my, px / s - mx))
+                PlaceMinimapButton()
+            end)
+        end)
+        minimapBtn:SetScript("OnDragStop", function(self) self:SetScript("OnUpdate", nil) end)
+        minimapBtn:SetScript("OnEnter", function(self)
+            GameTooltip:SetOwner(self, "ANCHOR_LEFT")
+            GameTooltip:AddLine("Quest Mob Tracker", ACCENT[1], ACCENT[2], ACCENT[3])
+            GameTooltip:AddLine("Click: show or hide the window", 0.8, 0.8, 0.8)
+            GameTooltip:AddLine((MenuUtil and MenuUtil.CreateContextMenu) and "Right-click: menu (turn-in run, settings)"
+                or "Right-click: settings", 0.8, 0.8, 0.8)
+            if ns.db.turnInRun then GameTooltip:AddLine("Turn-in run in progress", 0.4, 0.9, 0.5) end
+            GameTooltip:AddLine("Drag: move this button", 0.8, 0.8, 0.8)
+            GameTooltip:Show()
+        end)
+        minimapBtn:SetScript("OnLeave", function() GameTooltip:Hide() end)
+    end
+    PlaceMinimapButton()
+    minimapBtn:SetShown(not ns.db.hideMinimap)
+end
+
+---------------------------------------------------------------------------
+-- Slash commands
+---------------------------------------------------------------------------
+SLASH_QMT1 = "/qmt"
+SlashCmdList["QMT"] = function(input)
+    local cmd = (input or ""):match("^(%S*)"):lower()
+    if cmd == "reset" then
+        ResetSessions()
+    elseif cmd == "zone" then
+        local on = not QuestieZoneOnly()
+        if SetQuestieZoneOnly(on) then
+            print_("Questie tracker: " .. (on and "only quests in your current zone." or "quests from every zone."))
+            if on and ns.db.zoneOnlyPaused then print_("None of your tracked quests are here, so all of them show until you reach a zone with one.") end
+            ns.Refresh()
+        else
+            print_("Needs Questie.")
+        end
+    elseif cmd == "config" or cmd == "settings" or cmd == "options" then
+        local ok, err = pcall(ns.OpenConfig)
+        if not ok then print_("Could not open settings: " .. tostring(err)) end
+    elseif cmd == "show" then
+        ns.db.hidden = false; ns.ui:Show()
+    elseif cmd == "hide" then
+        ns.db.hidden = true; ns.ui:Hide()
+    elseif cmd == "debug" then
+        Debug()
+    elseif cmd == "zonedebug" then
+        ZoneDebug()
+    elseif cmd == "turnins" or cmd == "turnin" then
+        if ns.db.turnInRun then zt.EndRun("Turn-in run stopped.") else zt.StartRun() end
+    elseif cmd == "kills" then
+        local t, k = {}, {}
+        print_("Quest Mob Tracker v" .. Version())
+        for n, v in pairs(cleuSeen) do t[#t + 1] = n .. "=" .. v end
+        for n, v in pairs(killVia) do k[#k + 1] = n .. "=" .. v end
+        table.sort(t); table.sort(k)
+        print_("Combat log events received: " .. (#t > 0 and table.concat(t, ", ") or "none"))
+        print_("Kills counted by: " .. (#k > 0 and table.concat(k, ", ") or "nothing yet"))
+        local d = {}
+        for n, v in pairs(dbg) do d[#d + 1] = n .. "=" .. tostring(v) end
+        table.sort(d)
+        print_("Detail: " .. (#d > 0 and table.concat(d, ", ") or "no events yet"))
+    elseif cmd == "trace" then
+        ns.db.traceLoot = not ns.db.traceLoot
+        print_("Trace " .. (ns.db.traceLoot and "ON: prints each kill (and the path that counted it) and each money line." or "off"))
+    elseif cmd == "scale" then
+        local v = tonumber((input or ""):match("^%S+%s+(%S+)"))
+        if v and v >= 0.4 and v <= 2 then
+            ns.db.scale = v; ns.ui:SetScale(v)
+        else
+            print_("Usage: /qmt scale 0.4-2 (now " .. (ns.db.scale or 0.85) .. ")")
+        end
+    elseif cmd == "alpha" then
+        local v = tonumber((input or ""):match("^%S+%s+(%S+)"))
+        if v and v >= 0 and v <= 1 then
+            ns.db.alpha = v
+            ns.ui:SetBackdropColor(0.06, 0.07, 0.09, v)
+            ns.ui:SetBackdropBorderColor(0, 0, 0, math.min(1, v + 0.2))
+        else
+            print_("Usage: /qmt alpha 0-1 (now " .. (ns.db.alpha or 0.6) .. ")")
+        end
+    elseif cmd == "focus" then
+        local name = (input or ""):match("^%S+%s+(.+)$")
+        ns.db.focus = name
+        print_(name and ("Locked on quest matching '" .. name .. "'.") or "Auto-picking the quest you're working on.")
+    elseif cmd == "history" then
+        if #ns.db.history == 0 then print_("No finished quests yet.") end
+        for _, s in ipairs(ns.db.history) do
+            local k, x, c = 0, 0, 0
+            for name in pairs(s.members) do
+                local m = s.mobs[name]
+                if m then k = k + m.kills; x = x + m.xp; c = c + m.copper end
+            end
+            print_(string.format("%s: %s, %d kills, %d xp, %s", s.title, FormatTime(s.elapsed), k, x, Money(c)))
+        end
+    else
+        print_("/qmt show | hide | config | focus [quest] | turnins | scale <n> | alpha <n> | reset | history | kills | debug | trace")
+    end
+    ns.Refresh()
+end
