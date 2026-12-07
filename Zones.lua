@@ -271,6 +271,28 @@ end
 -- complete during the run are tracked as they do. The run ends by itself once nothing is left to hand in, or with
 -- /qmt turnins again: then the quests you had tracked come back and zone tracking takes over again.
 -- Returns how many quests it tracked and how many the game's limit kept out.
+-- Questie's tracker header a quest is listed under (its collapsedZones key), or nil without Questie
+function zt.QuestieGroup(questId)
+    local ok, g = pcall(function()
+        local a = QuestieLoader:ImportModule("ActiveQuests").Get(questId)
+        return QuestieLoader:ImportModule("TrackerUtils").GetQuestGroupName(a.quest)
+    end)
+    if ok and type(g) == "string" then return g end
+end
+
+-- a collapsed header in Questie's tracker would hide a hand-in: open it for the run, and close it again afterwards
+function zt.ExpandForRun(run)
+    local c = Questie and Questie.db and Questie.db.char and Questie.db.char.collapsedZones
+    if type(c) ~= "table" then return end
+    run.expanded = run.expanded or {}
+    local any = false
+    for id in pairs(run.added) do
+        local g = zt.QuestieGroup(id)
+        if g and c[g] then c[g] = nil; run.expanded[g] = true; any = true end
+    end
+    if any then UpdateQuestieTracker() end
+end
+
 function zt.RunUpdate(starting)
     local run = ns.db.turnInRun
     if not run then return 0, 0 end
@@ -307,6 +329,7 @@ function zt.RunUpdate(starting)
             end
         end
     end
+    pcall(zt.ExpandForRun, run)
     if done == 0 and not starting then zt.EndRun("Turn-in run done: nothing left to hand in.") end
     return n, refused
 end
@@ -354,6 +377,8 @@ function zt.EndRun(msg)
             if not Watched(id) then break end   -- the game's limit: the rest stay untracked
         end
     end
+    local c = Questie and Questie.db and Questie.db.char and Questie.db.char.collapsedZones
+    if type(c) == "table" then for g in pairs(run.expanded or {}) do c[g] = true end end   -- headers we opened
     local p = QuestieProfile()
     if p and run.zoneOnly then p.trackerShowOnlyCurrentZoneQuests = true end
     UpdateZone()

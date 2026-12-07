@@ -2,6 +2,10 @@
 
 Versions follow [Semantic Versioning](https://semver.org): MAJOR.MINOR.PATCH.
 
+## 0.4.59
+
+- Turn-in runs open any collapsed zone in Questie's tracker that holds a hand-in, so none stay hidden, and collapse it again when the run ends.
+
 ## 0.4.58
 
 - Turn-in runs keep quests in progress out of the tracker for the whole run: the game and Questie track a quest again when you accept it or make progress on it, and those are now untracked again. They come back when the run ends. A new setting, "Turn-in runs: keep quests in progress off", turns this off.

@@ -64,6 +64,7 @@ C_QuestLog={
 QuestieLoader={ImportModule=function(self,m)
   if m=="ZoneDB" then return {GetAreaIdByUiMapId=function(self,map) return map==1 and 357 or 33 end} end
   if m=="QuestiePlayer" then return {GetCurrentZoneId=function() return GetRealZoneText()=="Feralas" and 357 or 3 end} end
+  if m=="TrackerUtils" then return {GetQuestGroupName=function(q) return q.zoneOrSort==400 and "Hinterlands" or "Elsewhere" end} end
   if m=="ActiveQuests" then return {Get=function(id) return activeQuests and activeQuests[id] end} end
   if m~="QuestieDB" then return nil end
   return {QueryQuestSingle=function(id,k)
@@ -341,7 +342,9 @@ check("with nothing complete it says so and doesn't start", sawLine("No complete
 C_QuestLog.IsComplete=function(id) return id==73 or id==74 end
 cap=1; C_QuestLog.GetNumQuestWatches=nWatched
 C_QuestLog.AddQuestWatch=function(id) if nWatched() < cap then watched[id]=true end end
+Questie.db.char={collapsedZones={Hinterlands=true}}
 SlashCmdList.QMT("turnins")
+check("a collapsed Questie header with a hand-in is opened", Questie.db.char.collapsedZones.Hinterlands == nil)
 check("quests in progress are untracked, from every zone", not watched[70] and not watched[71] and not watched[72])
 check("completed ones are tracked, as many as the game allows", watched[73] and not watched[74])
 check("it says what it did", sawLine("Turn-in run: tracking 1 completed quest, untracked 2 in progress")
@@ -360,6 +363,8 @@ cap=10; local e8=table.remove(entries,7); watched[74]=nil; ev(f,"QUEST_LOG_UPDAT
 check("it ends by itself once nothing is left to hand in", not QuestMobTrackerDB.turnInRun and sawLine("Turn-in run done"))
 check("your quests are tracked again, and the zone's", watched[71] and watched[70])
 check("Questie's zone filter is back", Questie.db.profile.trackerShowOnlyCurrentZoneQuests == true)
+check("and the header it opened is collapsed again", Questie.db.char.collapsedZones.Hinterlands == true)
+Questie.db.char=nil
 print("== stopping a turn-in run by hand")
 entries[7]=e7; entries[8]=e8; cap=10; ev(f,"QUEST_LOG_UPDATE"); flush()
 local before={}; for id in pairs(watched) do before[id]=true end
