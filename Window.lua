@@ -157,9 +157,9 @@ end
 -- what a member runs, for the tooltip and /qmt party
 function party.AddonsText(p)
     if p.qmt and p.questie then return "Quest Mob Tracker " .. p.qmt .. " · Questie" end
-    if p.qmt then return "Quest Mob Tracker " .. p.qmt .. " · no Questie data" end
-    if p.questie then return "Questie · no Quest Mob Tracker" end
-    return "No Quest Mob Tracker or Questie"
+    if p.qmt then return "Quest Mob Tracker " .. p.qmt .. " · No Questie data" end
+    if p.questie then return "Questie · No Quest Mob Tracker" end
+    return "No Quest Mob Tracker · No Questie data"
 end
 
 local function PartyOnQuest(s)
@@ -256,7 +256,8 @@ local function MemberTooltip(self)
     if p.turnedIn then GameTooltip:AddLine("Already turned in", 0.6, 0.6, 0.6)
     elseif p.done then GameTooltip:AddLine("Done", 0.4, 0.9, 0.5)
     elseif p.behind then GameTooltip:AddLine("Behind you: still on " .. p.behind, 1, 0.67, 0.2, true)
-    elseif p.none then GameTooltip:AddLine("Not on this quest", 0.6, 0.6, 0.6) end
+    elseif p.none then GameTooltip:AddLine("Not on this quest", 0.6, 0.6, 0.6)
+    elseif not p.objs then GameTooltip:AddLine("On this quest", 0.85, 0.85, 0.85) end
     local s = ns.picked
     local objs = s and s.objectives or {}
     if p.objs then
@@ -266,7 +267,7 @@ local function MemberTooltip(self)
             if o.finished then GameTooltip:AddLine(line, 0.4, 0.9, 0.5) else GameTooltip:AddLine(line, 0.85, 0.85, 0.85) end
         end
     elseif not p.turnedIn and not p.none then
-        GameTooltip:AddLine("Progress unknown: shared when they run Questie", 0.6, 0.6, 0.6, true)
+        GameTooltip:AddLine("Progress not shared: needs Questie on their side", 0.6, 0.6, 0.6, true)
     end
     AddSmallLine(" ")   -- a small gap
     AddSmallLine(party.AddonsText(p), 0.5, 0.52, 0.58)

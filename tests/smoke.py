@@ -686,7 +686,7 @@ GameTooltip.AddLine = function(_, t) tipLines[#tipLines+1] = t end
 local okTip = pcall(slot._s.OnEnter, slot); pcall(slot._s.OnLeave, slot)
 GameTooltip.AddLine = savedAdd
 check("a segment's tooltip ends with what they run", okTip and tipLines[#tipLines] and tipLines[#tipLines]:find("Quest Mob Tracker", 1, true) and tipLines[#tipLines-1] == " ")
-check("/qmt party lists the preview members too", sawLine("Party (preview):") and sawLine("Shadowstep|r: No Quest Mob Tracker or Questie"))
+check("/qmt party lists the preview members too", sawLine("Party (preview):") and sawLine("Shadowstep|r: No Quest Mob Tracker · No Questie data"))
 check("the party preview shows four made-up members", #pf.members==4 and pf.members[2].done and pf.members[3].turnedIn and pf.members[1].frac > 0)
 SlashCmdList.QMT("partytest")
 check("and goes away again", not ns.partyDemo and sawLine("Party preview off."))

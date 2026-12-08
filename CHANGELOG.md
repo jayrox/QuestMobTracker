@@ -2,6 +2,10 @@
 
 Versions follow [Semantic Versioning](https://semver.org): MAJOR.MINOR.PATCH.
 
+## 0.4.63
+
+- A party member's tooltip says "On this quest" when they're on it but share no progress, and no longer claims they don't run Questie when it just isn't sharing.
+
 ## 0.4.62
 
 - In a party, a thin row above the level bar shows each party member's progress on the quest on show, filled in their class colour. Grey: they've turned it in before. Faint: on it, with no progress shared. Empty: not on it. Progress comes from Questie when they run it too.
