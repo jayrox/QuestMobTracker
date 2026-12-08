@@ -2,6 +2,10 @@
 
 Versions follow [Semantic Versioning](https://semver.org): MAJOR.MINOR.PATCH.
 
+## 0.4.64
+
+- Objectives and the level bar's quests turn yellow by three quarters done and stay yellow until complete, so a nearly done objective no longer looks like a finished green one.
+
 ## 0.4.63
 
 - A party member's tooltip says "On this quest" when they're on it but share no progress, and no longer claims they don't run Questie when it just isn't sharing.

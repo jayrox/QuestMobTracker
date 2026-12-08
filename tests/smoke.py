@@ -547,7 +547,7 @@ check("each tracked quest in progress has a part, untracked ones don't", #prog==
 check("progress is the average of the objectives", prog[2] and math.abs(prog[2].frac-0.5)<1e-9 and prog[1].frac==0)
 local function near(c,r,g,b) return c and math.abs(c[1]-r)<0.01 and math.abs(c[2]-g)<0.01 and math.abs(c[3]-b)<0.01 end
 check("nothing done yet is grey", near(texCols[1],0.55,0.56,0.6))
-check("half done is between orange and yellow", near(texCols[2],1,0.66,0.125))
+check("half done is between orange and yellow", near(texCols[2],1,0.6067,0.1333))
 tipLines={}; alt=true; cx=100+(prog[2].x0+prog[2].x1)/2; pc(bar._s.OnUpdate, bar)
 check("Alt over it says how far along it is", tipHas("Gadgetzan Water Survey") and tipHas("In progress: 50% done"))
 local function colOf(title)
@@ -557,7 +557,7 @@ local function colOf(title)
 end
 superSet=93
 local c93,g93=colOf("Gadgetzan Water Survey")
-check("the shown quest in progress is a lighter shade of its colour", g93 and g93.shown and near(c93,1,0.813,0.519))
+check("the shown quest in progress is a lighter shade of its colour", g93 and g93.shown and near(c93,1,0.7837,0.5233))
 superSet=92
 local c92,g92=colOf("Thistleshrub Valley")
 check("the shown quest with nothing done is purple", g92 and g92.shown and near(c92,0.72,0.58,1))

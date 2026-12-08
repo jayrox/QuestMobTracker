@@ -14,12 +14,13 @@ local OBJ_H = 14
 
 -- red -> orange -> yellow -> green, the tracker's quest-difficulty colors; green only when complete
 local PROGRESS_STOPS = { { 1, 0.20, 0.20 }, { 1, 0.50, 0.15 }, { 1, 0.82, 0.10 }, { 0.40, 1, 0.40 } }
--- red at 0, through orange and yellow, to green at 1
+-- red at 0, through orange to yellow at three quarters, yellow until done; green only at 1, so nearly done never
+-- looks done
 local function ProgressRGB(frac)
     frac = math.min(1, math.max(0, frac))
     if frac >= 1 then local c = PROGRESS_STOPS[4]; return c[1], c[2], c[3] end
-    local t = frac * 3                       -- 0..3 over the first three segments
-    local i = math.min(3, math.floor(t) + 1)
+    local t = math.min(2, frac / 0.75 * 2)   -- 0..2 over red -> orange -> yellow
+    local i = math.min(2, math.floor(t) + 1)
     local a, b, f = PROGRESS_STOPS[i], PROGRESS_STOPS[i + 1], t - (i - 1)
     return a[1] + (b[1] - a[1]) * f, a[2] + (b[2] - a[2]) * f, a[3] + (b[3] - a[3]) * f
 end
