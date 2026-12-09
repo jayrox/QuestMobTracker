@@ -674,7 +674,7 @@ check("and it answers when asked", sent[#sent]:find("^QuestMobTrk|R:"..qid..":[L
 onEv(nil, "CHAT_MSG_ADDON", "QuestMobTrk", "H:0:9.9.9", "PARTY", "Grok-Realm")
 check("and it answers a hello with its version", sent[#sent]:find("^QuestMobTrk|V:0:[%d%.%?]+|PARTY$") ~= nil)
 ns.party.Report(); flush()
-check("/qmt party lists who runs what", sawLine("Grok|r: Quest Mob Tracker 9.9.9") and sawLine("Mia|r: Questie"))
+check("/qmt party lists who runs what", sawLine("Grok|r: |cff8fe08fQuest Mob Tracker 9.9.9|r") and sawLine("Mia|r: |cff80858fQuest Mob Tracker|r|cff80858f · |r|cff8fe08fQuestie"))
 onEv(nil, "GROUP_ROSTER_UPDATE"); ns.Refresh()
 check("a party change asks again", asks(qid)==2)
 C_ChatInfo=nil; IsInGroup=nil; ns.party.hist={}
@@ -686,7 +686,7 @@ GameTooltip.AddLine = function(_, t) tipLines[#tipLines+1] = t end
 local okTip = pcall(slot._s.OnEnter, slot); pcall(slot._s.OnLeave, slot)
 GameTooltip.AddLine = savedAdd
 check("a segment's tooltip ends with what they run", okTip and tipLines[#tipLines] and tipLines[#tipLines]:find("Quest Mob Tracker", 1, true) and tipLines[#tipLines-1] == " ")
-check("/qmt party lists the preview members too", sawLine("Party (preview):") and sawLine("Shadowstep|r: No Quest Mob Tracker · No Questie data"))
+check("/qmt party lists the preview members too", sawLine("Party (preview):") and sawLine("Shadowstep|r: |cff80858fQuest Mob Tracker|r|cff80858f · |r|cff80858fQuestie|r"))
 check("the party preview shows four made-up members", #pf.members==4 and pf.members[2].done and pf.members[3].turnedIn and pf.members[1].frac > 0)
 SlashCmdList.QMT("partytest")
 check("and goes away again", not ns.partyDemo and sawLine("Party preview off."))

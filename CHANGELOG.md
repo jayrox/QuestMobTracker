@@ -2,6 +2,10 @@
 
 Versions follow [Semantic Versioning](https://semver.org): MAJOR.MINOR.PATCH.
 
+## 0.4.65
+
+- A party member's tooltip and `/qmt party` list Quest Mob Tracker and Questie for everyone: light green when they run it, grey when not.
+
 ## 0.4.64
 
 - Objectives and the level bar's quests turn yellow by three quarters done and stay yellow until complete, so a nearly done objective no longer looks like a finished green one.

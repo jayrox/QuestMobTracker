@@ -154,12 +154,12 @@ function party.QuestieShares(full, short)
     return found
 end
 
--- what a member runs, for the tooltip and /qmt party
+-- what a member runs, for the tooltip and /qmt party: each addon in light green when found, grey when not
+local FOUND, NOT_FOUND = "|cff8fe08f", "|cff80858f"
 function party.AddonsText(p)
-    if p.qmt and p.questie then return "Quest Mob Tracker " .. p.qmt .. " · Questie" end
-    if p.qmt then return "Quest Mob Tracker " .. p.qmt .. " · No Questie data" end
-    if p.questie then return "Questie · No Quest Mob Tracker" end
-    return "No Quest Mob Tracker · No Questie data"
+    local qmt = p.qmt and (FOUND .. "Quest Mob Tracker " .. p.qmt) or (NOT_FOUND .. "Quest Mob Tracker")
+    local questie = (p.questie and FOUND or NOT_FOUND) .. "Questie"
+    return qmt .. "|r" .. NOT_FOUND .. " · |r" .. questie .. "|r"
 end
 
 local function PartyOnQuest(s)
