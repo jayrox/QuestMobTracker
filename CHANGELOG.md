@@ -2,6 +2,10 @@
 
 Versions follow [Semantic Versioning](https://semver.org): MAJOR.MINOR.PATCH.
 
+## 0.4.67
+
+- Hover a quest's part of the level bar to see that quest's details, no Alt needed. The rest of the bar still shows the level and session totals, and Shift still lists the completed quests.
+
 ## 0.4.66
 
 - The level bar shows your tracked quests again as soon as a turn-in run ends, instead of waiting for the next quest log change.

@@ -478,7 +478,7 @@ sh.knownV=nil; sh.known={["Dagun the Ravenous"]=true}
 ev(f,"QUEST_LOG_UPDATE")
 check("a quest saved before this picks up the new sources", sh.known["Mirefin Oracle"] and sh.knownV==2)
 
-print("== Alt over the XP bar shows the quest of that part, Alt-click focuses it")
+print("== hovering a quest's part of the XP bar shows that quest, Alt-click focuses it")
 QuestMobTrackerDB.focus=nil
 local log2={{title="Tanaris",isHeader=true},{title="Wastewander Justice",questID=90},{title="Water Pouch Bounty",questID=91}}
 C_QuestLog.GetNumQuestLogEntries=function() return #log2 end
@@ -501,13 +501,14 @@ bar.GetEffectiveScale=function() return 1 end
 local tipLines={}
 GameTooltip.AddLine=function(self,l) tipLines[#tipLines+1]=l end
 local function tipHas(text) for _,l in ipairs(tipLines) do if tostring(l):find(text,1,true) then return true end end end
-local alt=true
+local alt,shiftDown=false,false
 IsAltKeyDown=function() return alt end
+local realShift=IsShiftKeyDown; IsShiftKeyDown=function() return shiftDown end
 C_QuestLog.GetLogIndexForQuestID=function(id) return (id==90 or id==91) and 3 or nil end
 GetQuestLogQuestText=function(i) if i==3 then return "Bandits stole our water pouches."..string.char(10,10).."Get them back from the Wastewander camps.", "Collect 10." end end
 cx=100+(segs[2].x0+segs[2].x1)/2
 pc(bar._s.OnEnter, bar)
-check("Alt shows the quest under the cursor", tipHas("Water Pouch Bounty") and tipHas("Complete, ready to hand in") and tipHas("Alt-click to focus"))
+check("hovering shows the quest under the cursor, no Alt needed", tipHas("Water Pouch Bounty") and tipHas("Complete, ready to hand in") and tipHas("Alt-click to focus"))
 tipLines={}; cx=100+(segs[1].x0+segs[1].x1)/2; pc(bar._s.OnUpdate, bar)
 check("it shows the quest's description, on one paragraph", tipHas("Bandits stole our water pouches. Get them back from the Wastewander camps."))
 check("moving to another part switches the tooltip", tipHas("Wastewander Justice") and not tipHas("Water Pouch Bounty"))
@@ -524,8 +525,13 @@ segs=rawget(bar,'segs')
 local shownSeg
 for _,g in ipairs(segs) do if g.shown then shownSeg=g end end
 check("the clicked quest is now the one shown", shownSeg and shownSeg.title==other.title)
-tipLines={}; alt=false; pc(bar._s.OnUpdate, bar)
-check("letting go of Alt goes back to the level tooltip", tipHas("progress") and tipHas("Hold Alt"))
+alt=false
+tipLines={}; shiftDown=true; pc(bar._s.OnUpdate, bar)
+check("Shift over a quest's part still shows the level tooltip", tipHas("progress"))
+shiftDown=false
+tipLines={}; cx=100+(segs[1].x0+segs[1].x1)/2; pc(bar._s.OnUpdate, bar)
+tipLines={}; cx=100-5; pc(bar._s.OnUpdate, bar)
+check("off the quest parts it's the level tooltip", tipHas("progress") and tipHas("Hover a quest's part"))
 print("== tracked quests in progress get a part of the bar, coloured by progress")
 table.insert(log2,{title="Thistleshrub Valley",questID=92})
 table.insert(log2,{title="Gadgetzan Water Survey",questID=93})
@@ -556,8 +562,8 @@ check("progress is the average of the objectives", prog[2] and math.abs(prog[2].
 local function near(c,r,g,b) return c and math.abs(c[1]-r)<0.01 and math.abs(c[2]-g)<0.01 and math.abs(c[3]-b)<0.01 end
 check("nothing done yet is grey", near(texCols[1],0.55,0.56,0.6))
 check("half done is between orange and yellow", near(texCols[2],1,0.6067,0.1333))
-tipLines={}; alt=true; cx=100+(prog[2].x0+prog[2].x1)/2; pc(bar._s.OnUpdate, bar)
-check("Alt over it says how far along it is", tipHas("Gadgetzan Water Survey") and tipHas("In progress: 50% done"))
+tipLines={}; cx=100+(prog[2].x0+prog[2].x1)/2; pc(bar._s.OnUpdate, bar)
+check("hovering it says how far along it is", tipHas("Gadgetzan Water Survey") and tipHas("In progress: 50% done"))
 local function colOf(title)
   texCols={}; ev(f,"PLAYER_TARGET_CHANGED")
   segs=rawget(bar,'segs'); local k=0
@@ -593,7 +599,7 @@ pc(bar._s.OnMouseUp, bar, "RightButton")
 check("completed quests open too", selQ==91)
 WOW_PROJECT_CAMELOT=nil; WOW_PROJECT_ID=nil; C_Map=nil; GetQuestUiMapID=nil; InCombatLockdown=nil
 C_QuestLog.GetLogIndexForQuestID=nil; GetQuestLogQuestText=nil
-C_SuperTrack=nil; IsAltKeyDown=nil
+C_SuperTrack=nil; IsAltKeyDown=nil; IsShiftKeyDown=realShift
 UISpecialFrames={}; StaticPopupDialogs={}
 SlashCmdList.QMT("config"); SlashCmdList.QMT("config"); SlashCmdList.QMT("config")
 print("config ok", #UISpecialFrames)

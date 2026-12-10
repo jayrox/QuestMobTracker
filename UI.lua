@@ -542,7 +542,7 @@ local function BuildUI()
         if hintShift or hintAlt then GameTooltip:AddLine(" ") end
         if hintShift then GameTooltip:AddLine("Hold Shift to list the completed quests", 0.5, 0.52, 0.58) end
         if hintAlt then
-            GameTooltip:AddLine("Hold Alt over a quest's part of the bar for its details", 0.5, 0.52, 0.58)
+            GameTooltip:AddLine("Hover a quest's part of the bar for its details", 0.5, 0.52, 0.58)
             GameTooltip:AddLine("Right-click a quest's part to open it in the quest log", 0.5, 0.52, 0.58)
         end
         GameTooltip:Show()
@@ -559,7 +559,7 @@ local function BuildUI()
             if x >= g.x0 and x < g.x1 then return i, g end
         end
     end
-    -- Alt tooltip: one quest's details
+    -- a quest's part of the bar: that quest's details
     local function ShowSegmentTooltip(self, g)
         local s = ns.db.quests[g.title]
         AnchorBeside(self)
@@ -653,23 +653,24 @@ local function BuildUI()
             if QuestLog_Update then pcall(QuestLog_Update) end
         end
     end
+    -- over a quest's part: its details; elsewhere, or with Shift held, the level tooltip
     local function ShowBarTooltip(self)
         local _, g
-        if IsAltKeyDown and IsAltKeyDown() then _, g = SegmentAt(self) end
+        if not IsShiftKeyDown() then _, g = SegmentAt(self) end
         if g then ShowSegmentTooltip(self, g) else ShowXPTooltip(self) end
     end
     ns.ui.xpBar:SetScript("OnEnter", function(self)
         self.qmtHover, self.qmtShift = true, IsShiftKeyDown() and true or false
-        self.qmtSeg = (IsAltKeyDown and IsAltKeyDown()) and SegmentAt(self) or nil
+        self.qmtSeg = not self.qmtShift and SegmentAt(self) or nil
         ShowBarTooltip(self)
     end)
     ns.ui.xpBar:SetScript("OnLeave", function(self) self.qmtHover = false; GameTooltip:Hide() end)
-    -- pressing or releasing Shift or Alt while hovering switches tooltips; with Alt, so does moving to another quest's share.
+    -- pressing or releasing Shift while hovering switches tooltips, and so does moving onto or off a quest's share.
     -- Checked every frame while hovered: MODIFIER_STATE_CHANGED isn't reliably delivered on this client.
     ns.ui.xpBar:SetScript("OnUpdate", function(self)
         if not self.qmtHover then return end
         local shift = IsShiftKeyDown() and true or false
-        local seg = (IsAltKeyDown and IsAltKeyDown()) and SegmentAt(self) or nil
+        local seg = not shift and SegmentAt(self) or nil
         if shift ~= self.qmtShift or seg ~= self.qmtSeg then
             self.qmtShift, self.qmtSeg = shift, seg
             ShowBarTooltip(self)
