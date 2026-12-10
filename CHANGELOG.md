@@ -2,6 +2,10 @@
 
 Versions follow [Semantic Versioning](https://semver.org): MAJOR.MINOR.PATCH.
 
+## 0.4.66
+
+- The level bar shows your tracked quests again as soon as a turn-in run ends, instead of waiting for the next quest log change.
+
 ## 0.4.65
 
 - A party member's tooltip and `/qmt party` list Quest Mob Tracker and Questie for everyone: light green when they run it, grey when not.

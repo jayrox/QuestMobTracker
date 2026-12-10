@@ -645,6 +645,11 @@ frame:SetScript("OnEvent", function(_, event, ...)
         UpdateZone()
     elseif event == "QUEST_WATCH_LIST_CHANGED" then
         UpdateZoneSoon()
+        -- the level bar lists the tracked quests: scan again once a burst of changes (a turn-in run ending) settles
+        if not ns.watchScanDue then
+            ns.watchScanDue = true
+            C_Timer.After(0.2, function() ns.watchScanDue = nil; pcall(ScanQuests) end)
+        end
     elseif event == "PLAYER_ENTERING_WORLD" then
         C_Timer.After(3, UpdateZone)   -- once Questie has loaded its settings
         -- session totals survive /reload but start fresh on a new login

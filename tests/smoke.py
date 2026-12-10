@@ -544,6 +544,14 @@ segs=rawget(bar,'segs')
 local prog={}
 for _,g in ipairs(segs) do if g.progress then prog[#prog+1]=g end end
 check("each tracked quest in progress has a part, untracked ones don't", #prog==2 and prog[1].title=="Thistleshrub Valley" and prog[2].title=="Gadgetzan Water Survey")
+C_QuestLog.GetQuestWatchType=function(id) if id==92 or id==93 or id==94 then return 0 end end
+ev(f,"QUEST_WATCH_LIST_CHANGED"); flush(); ev(f,"PLAYER_TARGET_CHANGED")   -- tracked with no quest log event, as when a run ends
+local w94=false; for _,p in ipairs(ns.inProgress) do if p.questId==94 then w94=p.watched end end
+check("a quest tracked again goes to the level bar without a quest log update", w94)
+C_QuestLog.GetQuestWatchType=function(id) if id==92 or id==93 then return 0 end end
+ev(f,"QUEST_WATCH_LIST_CHANGED"); flush(); texCols={}; ev(f,"PLAYER_TARGET_CHANGED")
+segs=rawget(bar,'segs'); prog={}
+for _,g in ipairs(segs) do if g.progress then prog[#prog+1]=g end end
 check("progress is the average of the objectives", prog[2] and math.abs(prog[2].frac-0.5)<1e-9 and prog[1].frac==0)
 local function near(c,r,g,b) return c and math.abs(c[1]-r)<0.01 and math.abs(c[2]-g)<0.01 and math.abs(c[3]-b)<0.01 end
 check("nothing done yet is grey", near(texCols[1],0.55,0.56,0.6))
