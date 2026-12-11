@@ -2,6 +2,13 @@
 
 Versions follow [Semantic Versioning](https://semver.org): MAJOR.MINOR.PATCH.
 
+## 0.4.68
+
+- The party row reads each member's progress from the game itself, the same counts the mob tooltips show, so party members don't need any addon for it. Questie's shared progress fills in when the game's isn't there.
+- Alt-click a party member's segment to watch their progress in the window, in place of your objectives, updating as they go. Alt-click it again for yours.
+- For a member who isn't on the quest on show, Alt-click watches the quest they're working on, even one you've finished or never had. Their quests are learned from the tooltips of the mobs you target or mouse over.
+- A party member the game lists as not on the quest now shows as not on it.
+
 ## 0.4.67
 
 - Hover a quest's part of the level bar to see that quest's details, no Alt needed. The rest of the bar still shows the level and session totals, and Shift still lists the completed quests.

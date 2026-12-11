@@ -16,7 +16,8 @@ end
 local Version, print_ = ns.Version, ns.print_
 
 -- Party members on the shown quest ----------------------------------------------------------------------------------
--- Questie shares party members' objective counts when they run it too. Party members running this addon also answer
+-- The game sends every party member's objective counts on a quest (as the mob tooltips show), and Questie shares them
+-- too when they run it. Party members running this addon also answer
 -- whether they have the quest, have turned it in before, or never had it (the game can't tell us that about others).
 local party = { hist = {}, asked = {}, ver = {} }   -- hist: name -> questId -> "L" in log, "D" turned in, "N" never
                                                     -- ver: name -> their Quest Mob Tracker version
@@ -46,8 +47,15 @@ if C_ChatInfo and C_ChatInfo.RegisterAddonMessagePrefix then pcall(C_ChatInfo.Re
 elseif RegisterAddonMessagePrefix then pcall(RegisterAddonMessagePrefix, PREFIX) end
 pcall(party.frame.RegisterEvent, party.frame, "CHAT_MSG_ADDON")
 pcall(party.frame.RegisterEvent, party.frame, "GROUP_ROSTER_UPDATE")
+pcall(party.frame.RegisterEvent, party.frame, "PLAYER_TARGET_CHANGED")
+pcall(party.frame.RegisterEvent, party.frame, "UPDATE_MOUSEOVER_UNIT")
 party.frame:SetScript("OnEvent", function(_, event, prefix, msg, _, sender)
     if event == "GROUP_ROSTER_UPDATE" then party.asked = {}; return end
+    if event == "PLAYER_TARGET_CHANGED" or event == "UPDATE_MOUSEOVER_UNIT" then   -- what party members are on, from the mob's tooltip
+        local unit = event == "PLAYER_TARGET_CHANGED" and "target" or "mouseover"
+        if party.Learn and C_TooltipInfo and C_TooltipInfo.GetUnit and UnitExists(unit) then pcall(party.Learn, C_TooltipInfo.GetUnit(unit)) end
+        return
+    end
     if prefix ~= PREFIX or type(msg) ~= "string" or type(sender) ~= "string" then return end
     local name = Ambiguate and Ambiguate(sender, "none") or sender:match("^[^-]+")
     if name == UName("player") then return end
@@ -162,6 +170,113 @@ function party.AddonsText(p)
     return qmt .. "|r" .. NOT_FOUND .. " · |r" .. questie .. "|r"
 end
 
+-- The game's own party progress, the same the mob tooltips show: no addon needed on their side. Tooltip data lists a
+-- QuestTitle line per quest, a QuestPlayer line per member on it, then that member's QuestObjective lines (with counts).
+local function SecretVal(v) return issecretvalue and issecretvalue(v) end
+local function Surface(x) if TooltipUtil and TooltipUtil.SurfaceArgs then pcall(TooltipUtil.SurfaceArgs, x) end end
+-- Reads tooltip data into questId -> (guid and name) -> { objs = {fulfilled, required, finished, text}, complete =,
+-- notOn = }, and questId -> title. Members before any QuestTitle line go under 0. Nil if the data can't be read.
+local function ReadQuestLines(data)
+    local LT = Enum and Enum.TooltipDataLineType
+    if not (LT and LT.QuestPlayer and LT.QuestObjective) or type(data) ~= "table" or SecretVal(data) then return nil end
+    Surface(data)
+    local lines = data.lines
+    if type(lines) ~= "table" or SecretVal(lines) then return nil end
+    local out, titles, qid, member = {}, {}, 0, nil
+    for _, line in ipairs(lines) do
+        if type(line) ~= "table" or SecretVal(line) then return nil end
+        Surface(line)
+        local kind = line.type
+        if SecretVal(kind) then return nil end
+        if kind == LT.QuestTitle then
+            local id, t = line.id, line.leftText
+            if SecretVal(id) or SecretVal(t) then return nil end
+            qid, member = type(id) == "number" and id or -1, nil
+            if type(t) == "string" then titles[qid] = (t:gsub("^%[[^%]]*%]%s*", "")) end   -- without a "[51] " level
+        elseif kind == LT.QuestPlayer then
+            member = { objs = {} }
+            out[qid] = out[qid] or {}
+            local guid, name = line.guid, line.leftText
+            if type(guid) == "string" and not SecretVal(guid) then out[qid][guid] = member end
+            if type(name) == "string" and not SecretVal(name) then out[qid][name] = member end
+        elseif kind == LT.QuestObjective and member then
+            local text, have, need, done = line.leftText, line.numFulfilled, line.numRequired, line.completed
+            if SecretVal(text) or SecretVal(have) or SecretVal(need) or SecretVal(done) then return nil end
+            local counted = type(have) == "number" and type(need) == "number" and need > 0
+            -- matched loosely: the line can carry a colour code or a dash
+            local plain = type(text) == "string" and text:gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", ""):lower() or ""
+            local notOn = (type(QUEST_PROGRESS_TOOLTIP_QUEST_NOT_ON_QUEST) == "string" and QUEST_PROGRESS_TOOLTIP_QUEST_NOT_ON_QUEST or "Not on quest"):lower()
+            if plain:find(notOn, 1, true) or plain:find("not on quest", 1, true) then
+                member.notOn = true   -- the game lists them, but they don't have the quest
+            elseif (QUEST_PROGRESS_TOOLTIP_QUEST_ON_QUEST and text == QUEST_PROGRESS_TOOLTIP_QUEST_ON_QUEST) or (done and not counted) then
+                member.complete = true   -- as Questie reads it: "On quest", or ready to hand in with nothing to count
+            elseif type(text) == "string" then
+                member.objs[#member.objs + 1] = { fulfilled = counted and have or (done and 1 or 0), required = counted and need or 1,
+                    finished = (done and true) or (counted and have >= need) or false, text = text }
+            end
+        end
+    end
+    return out, titles
+end
+-- the party's progress on one quest: guid or name -> member, as above
+local function NativeProgress(questId)
+    local T = C_TooltipInfo
+    if not (T and T.GetQuestPartyProgress) then return nil end
+    local out = ReadQuestLines(T.GetQuestPartyProgress(questId, true, false))
+    return out and (out[0] or out[questId] or {})
+end
+
+-- Quests party members are on, yours or not, learned from the tooltips of the mobs you target or mouse over:
+-- name -> questId -> { title =, objs =, complete =, notOn =, at = when last seen }. Alt-clicking a member who isn't on
+-- the shown quest watches the one they're working on: an unfinished one first, then the one seen last.
+party.quests = {}
+function party.Learn(data)
+    if not (IsInGroup and IsInGroup()) or (IsInRaid and IsInRaid()) then return end
+    local out, titles = ReadQuestLines(data)
+    if not out then return end
+    local byKey = {}
+    for i = 1, 4 do
+        local u = "party" .. i
+        if UnitExists(u) then
+            local full = GetUnitName and GetUnitName(u, true)
+            local n, g = UName(u) or full, ns.UGuid(u)   -- the short name, as the party row uses
+            if n then
+                byKey[n] = n
+                if full then byKey[full] = n; byKey[(full:match("^[^-]+"))] = n end
+                if g then byKey[g] = n end
+            end
+        end
+    end
+    local now = GetTime()
+    for qid, ms in pairs(out) do
+        if qid > 0 then
+            for key, m in pairs(ms) do
+                local name = byKey[key]
+                if name then
+                    party.quests[name] = party.quests[name] or {}
+                    party.quests[name][qid] = { title = titles[qid], objs = m.objs, complete = m.complete, notOn = m.notOn, at = now }
+                end
+            end
+        end
+    end
+end
+local function AllDone(objs, complete)
+    if complete then return true end
+    if not objs or #objs == 0 then return false end
+    for _, o in ipairs(objs) do if not o.finished then return false end end
+    return true
+end
+function party.LatestQuest(name)
+    local bestId, best
+    for id, r in pairs(party.quests[name] or {}) do
+        if not r.notOn then
+            local d, bd = AllDone(r.objs, r.complete), best and AllDone(best.objs, best.complete)
+            if not best or (bd and not d) or (bd == d and r.at > best.at) then bestId, best = id, r end
+        end
+    end
+    return bestId, best
+end
+
 local function PartyOnQuest(s)
     local out = {}
     if ns.partyDemo and s then return DemoParty(s) end
@@ -172,16 +287,23 @@ local function PartyOnQuest(s)
     local logs = all[s.questId]
     local earlier = EarlierQuests(s.questId)
     for i = 1, math.min(2, #earlier) do AskParty(earlier[i].id) end   -- the nearest ones, for copies of this addon
+    local okN, native = pcall(NativeProgress, s.questId)
+    if not okN then native = nil end
     for i = 1, 4 do
         local unit = "party" .. i
         if UnitExists(unit) then
             local full = GetUnitName and GetUnitName(unit, true)
             local short = UName(unit) or full
-            local objs = logs and ((full and logs[full]) or (short and logs[short]))
+            local guid = ns.UGuid(unit)
+            local nat = native and ((guid and native[guid]) or (full and native[full]) or (short and native[short]))
+            local natOff = nat and nat.notOn
+            if natOff then nat = nil end
+            local qobjs = logs and ((full and logs[full]) or (short and logs[short]))
+            local objs = (nat and (#nat.objs > 0 or nat.complete) and nat.objs) or qobjs   -- the game's own counts first, then Questie's
             local said = short and party.hist[short] and party.hist[short][s.questId]
-            local qmt, questie = short and party.ver[short], objs ~= nil or party.QuestieShares(full, short)
+            local qmt, questie = short and party.ver[short], qobjs ~= nil or party.QuestieShares(full, short)
             local on = objs ~= nil or said == "L"
-            if not on and said == nil then
+            if not on and said == nil and not natOff then   -- the game already said they're not on it
                 local ok, v = pcall(function()
                     if C_QuestLog and C_QuestLog.IsUnitOnQuest then return C_QuestLog.IsUnitOnQuest(unit, s.questId) end
                     local idx = GetQuestLogIndexByID and GetQuestLogIndexByID(s.questId)
@@ -193,7 +315,7 @@ local function PartyOnQuest(s)
                 local _, cls = UnitClass(unit)
                 local c = (C_ClassColor and C_ClassColor.GetClassColor and cls and C_ClassColor.GetClassColor(cls))
                     or (RAID_CLASS_COLORS and cls and RAID_CLASS_COLORS[cls]) or { r = 0.8, g = 0.8, b = 0.8 }
-                local p = { name = short, r = c.r, g = c.g, b = c.b, objs = objs, turnedIn = not on and said == "D",
+                local p = { name = short, unit = unit, r = c.r, g = c.g, b = c.b, objs = objs, turnedIn = not on and said == "D",
                     none = not on and said ~= "D", qmt = qmt, questie = questie }
                 if objs then
                     p.done = next(objs) ~= nil
@@ -202,7 +324,8 @@ local function PartyOnQuest(s)
                         if not o.finished then p.done = false end
                         have = have + math.min(o.fulfilled or 0, o.required or 0); need = need + (o.required or 0)
                     end
-                    p.frac = need > 0 and have / need or (p.done and 1 or 0)
+                    if nat and nat.complete then p.done = true end
+                    p.frac = p.done and 1 or (need > 0 and have / need or 0)
                 elseif p.none then
                     -- not on it: still on a quest that leads here?
                     for _, q in ipairs(earlier) do
@@ -263,24 +386,52 @@ local function MemberTooltip(self)
     if p.objs then
         for i, o in ipairs(p.objs) do
             local label = objs[i] and objs[i].name or ("Objective " .. i)
-            local line = string.format("%s/%s %s", tostring(o.fulfilled or 0), tostring(o.required or "?"), label)
+            local line = o.text or string.format("%s/%s %s", tostring(o.fulfilled or 0), tostring(o.required or "?"), label)
             if o.finished then GameTooltip:AddLine(line, 0.4, 0.9, 0.5) else GameTooltip:AddLine(line, 0.85, 0.85, 0.85) end
         end
     elseif not p.turnedIn and not p.none then
-        GameTooltip:AddLine("Progress not shared: needs Questie on their side", 0.6, 0.6, 0.6, true)
+        GameTooltip:AddLine("Progress not shared yet", 0.6, 0.6, 0.6, true)
     end
     AddSmallLine(" ")   -- a small gap
     AddSmallLine(party.AddonsText(p), 0.5, 0.52, 0.58)
     ShowSmallLines()
 end
 
+-- Whose progress the window's objective lines show after Alt-clicking a member: on the shown quest, that; otherwise the
+-- quest they're working on, kept current from your target's tooltip, the game's party progress and Questie's log.
+local function WatchedMember(members)
+    local name = ns.watchMember
+    if not name then return nil end
+    local p
+    for _, m in ipairs(members) do if m.name == name then p = m end end
+    if not p then ns.watchMember = nil; return nil end   -- left the party
+    if not p.none and not p.turnedIn then return p end
+    if C_TooltipInfo and C_TooltipInfo.GetUnit and UnitExists("target") then pcall(party.Learn, C_TooltipInfo.GetUnit("target")) end
+    local qid, rec = party.LatestQuest(name)
+    if not qid then ns.watchMember = nil; return nil end
+    local ok, nat = pcall(NativeProgress, qid)
+    local guid = p.unit and ns.UGuid(p.unit)
+    local n = ok and nat and ((guid and nat[guid]) or nat[name])
+    if n and not n.notOn and (#n.objs > 0 or n.complete) then rec.objs, rec.complete = n.objs, n.complete end
+    local objs = rec.objs
+    if (not objs or #objs == 0) and not rec.complete then
+        pcall(function()
+            local l = QuestieLoader:ImportModule("QuestieComms").remoteQuestLogs[qid]
+            objs = (l and l[name]) or objs
+        end)
+    end
+    local has = objs and next(objs) ~= nil
+    return { name = p.name, r = p.r, g = p.g, b = p.b, objs = has and objs or nil, done = AllDone(objs, rec.complete),
+        title = rec.title or ("quest " .. qid) }
+end
+
 -- In a party, a row just above the level bar: one segment per party member, filled in their class colour as far as
 -- they've got on the shown quest. Full: done. Grey: turned it in before. Faint: on it, progress not shared.
 -- Empty: not on it. Hover a segment for that member. Returns the y below the row.
 local PARTY_H = 5
-local function LayoutPartyRow(s, y)
+local function LayoutPartyRow(s, y, members)
     local ui = ns.ui
-    local members = PartyOnQuest(s)
+    members = members or PartyOnQuest(s)
     if not ns.partyRow then
         local f = CreateFrame("Frame", nil, ui)
         ns.partyRow = f
@@ -308,9 +459,23 @@ local function LayoutPartyRow(s, y)
             g:RegisterForDrag("LeftButton")   -- still drags the window
             g:SetScript("OnDragStart", function() if not ns.db.locked then ui:StartMoving() end end)
             g:SetScript("OnDragStop", function() ui:GetScript("OnDragStop")(ui) end)
+            -- Alt-click: their progress in the window in place of yours; again to go back
+            g:SetScript("OnMouseUp", function(self, button)
+                if button ~= "LeftButton" or not (IsAltKeyDown and IsAltKeyDown()) then return end
+                local m = self.member
+                if not m then return end
+                if (m.none or m.turnedIn) and ns.watchMember ~= m.name and not party.LatestQuest(m.name) then
+                    print_(m.name .. " isn't on this quest, and no other quest of theirs has been seen yet: target or mouse over a mob they're questing on.")
+                    return
+                end
+                ns.watchMember = ns.watchMember ~= m.name and m.name or nil
+                ns.Refresh()
+                if GameTooltip:IsOwned(self) then MemberTooltip(self) end
+            end)
             f.slots[i] = g
         end
         g.member = p
+        g.bg:SetColorTexture(1, 1, 1, p.name == ns.watchMember and 0.3 or 0.08)   -- the one you're watching stands out
         g:SetWidth(sw)
         g:ClearAllPoints(); g:SetPoint("TOPLEFT", f, "TOPLEFT", (i - 1) * (sw + gap), 0)
         local frac, a, r, gr, b = p.frac or 0, 0.95, p.r, p.g, p.b
@@ -531,16 +696,43 @@ ns.Refresh = function()
     end
     if not s then for i = 1, MAX_MOBS do ns.ui.rows[i]:Hide() end end
 
-    -- objective list under the card
-    local nObj = s and math.min(#s.objectives, MAX_OBJ) or 0
-    for i = 1, MAX_OBJ do
-        local fs = ns.ui.objFS[i]
-        local o = i <= nObj and s.objectives[i]
-        if o then
+    -- objective list under the card: yours, or a party member's after Alt-clicking their segment of the party row
+    local okP, members = pcall(PartyOnQuest, s)
+    if not okP then members = {} end
+    local okW, watch = pcall(WatchedMember, members)
+    if not okW then watch = nil end
+    local objLines = {}
+    if watch then
+        local hex = string.format("|cff%02x%02x%02x", math.floor(watch.r * 255), math.floor(watch.g * 255), math.floor(watch.b * 255))
+        objLines[1] = hex .. (watch.title and (watch.name .. ": " .. watch.title) or (watch.name .. "'s progress"))
+            .. "|r  |cff80858f(Alt-click them to stop)|r"
+        if watch.objs and #watch.objs > 0 then
+            for i, o in ipairs(watch.objs) do
+                local mine = not watch.title and s.objectives[i]
+                local label = o.text or string.format("%d/%d %s", o.fulfilled or 0, o.required or 0,
+                    mine and mine.name or ("Objective " .. i))
+                local frac = (o.finished and 1) or ((o.required or 0) > 0 and (o.fulfilled or 0) / o.required) or 0
+                objLines[#objLines + 1] = ProgressColor(frac) .. label .. "|r"
+            end
+        elseif watch.done then
+            objLines[2] = ProgressColor(1) .. "Ready to hand in|r"
+        else
+            objLines[2] = "|cff999999Progress not shared yet|r"
+        end
+        ns.ui.cardBar:SetColorTexture(watch.r, watch.g, watch.b, 1)
+    elseif s then
+        for _, o in ipairs(s.objectives) do
             local text = o.text or o.name
             local have, need = text:match("(%d+)/(%d+)")
             local frac = have and tonumber(need) > 0 and tonumber(have) / tonumber(need)
-            fs:SetText((frac and ProgressColor(frac) or "|cffdddddd") .. text .. "|r")
+            objLines[#objLines + 1] = (frac and ProgressColor(frac) or "|cffdddddd") .. text .. "|r"
+        end
+    end
+    local nObj = math.min(#objLines, MAX_OBJ)
+    for i = 1, MAX_OBJ do
+        local fs = ns.ui.objFS[i]
+        if i <= nObj then
+            fs:SetText(objLines[i])
             fs:ClearAllPoints(); fs:SetPoint("TOPLEFT", ns.ui.card, "TOPLEFT", 14, -9 - (i - 1) * OBJ_H)
             fs:Show()
         else
@@ -558,7 +750,8 @@ ns.Refresh = function()
     else
         ns.ui.cardTimer:Hide()
     end
-    local objBlock = (nObj > 0 and (nObj * OBJ_H + 6) or 0) + timerH
+    local listH = nObj > 0 and (nObj * OBJ_H + 6) or 0   -- with only quest text, these are a watched member's lines
+    local objBlock = listH + timerH
     local textW = W - PAD * 2 - 24
     -- a finished quest also shows where to hand it in, under the usual line
     local showDest = s and s.complete and s.destination and not objectiveText
@@ -576,7 +769,7 @@ ns.Refresh = function()
     if objectiveText then
         ns.ui.cardTitle:SetWordWrap(true); ns.ui.cardSub:SetWordWrap(true)
         local subH = s.destination and (math.ceil(ns.ui.cardSub:GetStringHeight()) + 6) or 0
-        objBlock = math.max(-14, math.ceil(ns.ui.cardTitle:GetStringHeight()) + subH + 24 - 46) + timerH
+        objBlock = math.max(-14, math.ceil(ns.ui.cardTitle:GetStringHeight()) + subH + 24 - 46) + timerH + listH
     end
     ns.ui.card:SetHeight(46 + objBlock + destH)
     -- clickable while it shows a hand-in we have a map point for
@@ -586,7 +779,7 @@ ns.Refresh = function()
         ns.ui.card:EnableMouse(dest and true or false)
         if not dest and GameTooltip:GetOwner() == ns.ui.card then GameTooltip:Hide() end
     end
-    ns.ui.cardTitle:ClearAllPoints(); ns.ui.cardTitle:SetPoint("TOPLEFT", 14, objectiveText and (-9 - timerH) or (-9 - objBlock))
+    ns.ui.cardTitle:ClearAllPoints(); ns.ui.cardTitle:SetPoint("TOPLEFT", 14, objectiveText and (-9 - timerH - listH) or (-9 - objBlock))
     ns.ui.cardSub:ClearAllPoints()
     if objectiveText then ns.ui.cardSub:SetPoint("TOPLEFT", ns.ui.cardTitle, "BOTTOMLEFT", 0, -6)
     else ns.ui.cardSub:SetPoint("TOPLEFT", 14, -26 - objBlock) end
@@ -609,7 +802,7 @@ ns.Refresh = function()
     if ns.ui.more:GetText() and ns.ui.more:GetText() ~= "" then y = y - 16 end
     ns.ui.foot:ClearAllPoints(); ns.ui.foot:SetPoint("TOPLEFT", PAD, y - 6)
     y = y - 6 - 14   -- bottom of the footer line
-    local okRow, rowEnd = pcall(LayoutPartyRow, s, y)
+    local okRow, rowEnd = pcall(LayoutPartyRow, s, y, members)
     if okRow and rowEnd then y = rowEnd end
     local height = -y + PAD
     local xp, mx = UnitXP("player"), UnitXPMax("player")

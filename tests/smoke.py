@@ -668,6 +668,54 @@ QuestieLoader={ImportModule=function(_,m) if m=="QuestieComms" then
   return {remoteQuestLogs={[qid]={Mia={{fulfilled=8,required=8,finished=true}}}}} end end}
 ns.Refresh()
 check("a member with everything is done", M("Mia").done == true and M("Mia").frac == 1)
+local savedEnum = Enum
+Enum = Enum or {}; Enum.TooltipDataLineType = {QuestTitle=1, QuestObjective=2, QuestPlayer=3}
+C_TooltipInfo = {GetQuestPartyProgress=function(id) if id==qid then return {lines={
+  {type=3, leftText="Grok", guid="Player-1-GROK"},
+  {type=2, leftText="3/4 Bear Organs", numFulfilled=3, numRequired=4, completed=false},
+  {type=2, leftText="1/1 Den found", numFulfilled=1, numRequired=1, completed=true}}} end end}
+ns.Refresh()
+check("without Questie on their side, the game's own counts are used", M("Grok").objs and #M("Grok").objs==2
+  and not M("Grok").none and math.abs(M("Grok").frac-4/5)<1e-9 and M("Grok").objs[1].text=="3/4 Bear Organs" and not M("Grok").questie)
+C_TooltipInfo = {GetQuestPartyProgress=function(id) if id==qid then return {lines={
+  {type=3, leftText="Grok", guid="Player-1-GROK"}, {type=2, leftText="Ready to hand in", completed=true}}} end end}
+ns.Refresh()
+check("and the game saying they're ready to hand in is done", M("Grok").done == true and M("Grok").frac == 1)
+C_TooltipInfo = {GetQuestPartyProgress=function(id) if id==qid then return {lines={
+  {type=3, leftText="Grok", guid="Player-1-GROK"}, {type=2, leftText="|cff808080- Not on quest|r", completed=false}}} end end}
+ns.Refresh()
+check("the game saying they're not on it: not on it", M("Grok").none == true and not M("Grok").objs)
+print("== watching a party member's own quest, learned from a mob's tooltip")
+local objT = {}
+local fsA, fsB = ns.ui.objFS[1], ns.ui.objFS[2]
+local setA, setB = fsA.SetText, fsB.SetText
+fsA.SetText = function(_, t) objT[1] = t end; fsB.SetText = function(_, t) objT[2] = t end
+local altW = true; local savedAltW = IsAltKeyDown; IsAltKeyDown = function() return altW end
+local savedIG = IsInGroup; IsInGroup = function() return true end
+local slotG; for _, g in ipairs(ns.partyRow.slots) do if g.member and g.member.name == "Grok" then slotG = g end end
+pcall(slotG._s.OnMouseUp, slotG, "LeftButton")
+check("Alt-click on a member with no quest seen says how to learn it", ns.watchMember == nil and sawLine("no other quest of theirs has been seen yet"))
+local oldTE = target.exists; target.exists = true
+C_TooltipInfo.GetUnit = function(u) if u=="target" then return {lines={
+  {type=1, id=777, leftText="[51] Forces of Jaedenar"},
+  {type=3, leftText="Grok", guid="Player-1-GROK"},
+  {type=2, leftText="2/4 Jaedenar Guardian slain", numFulfilled=2, numRequired=4, completed=false}}} end end
+ns.party.frame._s.OnEvent(nil, "PLAYER_TARGET_CHANGED")
+check("their quest is learned from the target's tooltip", ns.party.LatestQuest("Grok") == 777)
+pcall(slotG._s.OnMouseUp, slotG, "LeftButton")
+check("Alt-click then shows their quest and progress", ns.watchMember == "Grok" and objT[1] and objT[1]:find("Grok: Forces of Jaedenar", 1, true)
+  and objT[2] and objT[2]:find("2/4 Jaedenar Guardian slain", 1, true))
+C_TooltipInfo.GetUnit = function(u) if u=="target" then return {lines={
+  {type=1, id=777, leftText="Forces of Jaedenar"},
+  {type=3, leftText="Grok", guid="Player-1-GROK"},
+  {type=2, leftText="3/4 Jaedenar Guardian slain", numFulfilled=3, numRequired=4, completed=false}}} end end
+ns.Refresh()
+check("and it keeps up as they go", objT[2] and objT[2]:find("3/4", 1, true))
+pcall(slotG._s.OnMouseUp, slotG, "LeftButton")
+check("Alt-click again stops", ns.watchMember == nil)
+target.exists = oldTE; C_TooltipInfo.GetUnit = nil
+fsA.SetText, fsB.SetText = setA, setB; IsAltKeyDown = savedAltW; IsInGroup = savedIG
+C_TooltipInfo = nil; Enum = savedEnum; ns.Refresh()
 print("== asking the party about the quest")
 local sent = {}
 C_ChatInfo={SendAddonMessage=function(p,m,c) sent[#sent+1]=p.."|"..m.."|"..c end}
@@ -702,11 +750,28 @@ GameTooltip.AddLine = savedAdd
 check("a segment's tooltip ends with what they run", okTip and tipLines[#tipLines] and tipLines[#tipLines]:find("Quest Mob Tracker", 1, true) and tipLines[#tipLines-1] == " ")
 check("/qmt party lists the preview members too", sawLine("Party (preview):") and sawLine("Shadowstep|r: |cff80858fQuest Mob Tracker|r|cff80858f · |r|cff80858fQuestie|r"))
 check("the party preview shows four made-up members", #pf.members==4 and pf.members[2].done and pf.members[3].turnedIn and pf.members[1].frac > 0)
+local objTexts = {}
+local fs1 = ns.ui.objFS[1]; local savedSet = fs1.SetText
+fs1.SetText = function(_, t) objTexts[#objTexts+1] = t end
+local altDown = false; local savedAlt = IsAltKeyDown; IsAltKeyDown = function() return altDown end
+local s1 = ns.partyRow.slots[1]
+pcall(s1._s.OnMouseUp, s1, "LeftButton")
+check("a plain click on a party member does nothing", ns.watchMember == nil)
+altDown = true; pcall(s1._s.OnMouseUp, s1, "LeftButton")
+check("Alt-click shows their progress in the window", ns.watchMember == "Frostia" and objTexts[#objTexts]:find("Frostia's progress", 1, true))
+local s3 = ns.partyRow.slots[3]
+pcall(s3._s.OnMouseUp, s3, "LeftButton")
+check("not someone who turned it in", ns.watchMember == "Frostia")
+pcall(s1._s.OnMouseUp, s1, "LeftButton")
+check("Alt-click again goes back to yours", ns.watchMember == nil and not objTexts[#objTexts]:find("progress|r", 1, true))
+pcall(s1._s.OnMouseUp, s1, "LeftButton")
+IsAltKeyDown = savedAlt; fs1.SetText = savedSet
 SlashCmdList.QMT("partytest")
 check("and goes away again", not ns.partyDemo and sawLine("Party preview off."))
 QuestieLoader={ImportModule=function() return nil end}; ns.Refresh()
 UnitExists=function(u) return u=="target" and target.exists end; ns.Refresh()
 check("solo: no party row", #pf.members == 0)
+check("and watching a member stops once they leave", ns.watchMember == nil)
 UnitExists, QuestieLoader, UnitName = savedUE, savedL2, savedUN
 GetNumGroupMembers, GetUnitName, UnitClass, RAID_CLASS_COLORS = nil, nil, nil, nil
 if #failures > 0 then error(#failures .. " check(s) failed") end
