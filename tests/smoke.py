@@ -69,6 +69,7 @@ QuestieLoader={ImportModule=function(self,m)
   if m~="QuestieDB" then return nil end
   return {QueryQuestSingle=function(id,k)
             if k=="requiredSourceItems" then return id==95 and {700} or nil end
+            if k=="extraObjectives" then return id==95 and {{nil, "slay", "Slay ghouls", 1, {{"monster", 335}}}} or nil end
             if id==95 then return {[3]={{701}}} end
             if id==50 then return {[3]={{200},{201}}} elseif id==60 then return {[3]={{400}}} end return {[3]={{100}}} end,
           QueryItemSingle=function(id,k)
@@ -79,7 +80,7 @@ QuestieLoader={ImportModule=function(self,m)
             if id==201 then if k=="name" then return "Misty Reed Mahi Mahi" elseif k=="objectDrops" then return {901} end return nil end
             if k=="name" then return "Buzzard Feather" end
             if k=="npcDrops" then return {1} end end,
-          QueryNPCSingle=function(id,k) if id==333 then return "Mirefin Oracle" elseif id==334 then return "Dagun the Ravenous" elseif id==111 then return "Mob Alpha" elseif id==222 then return "Mob Beta" end return "Some Other Buzzard" end,
+          QueryNPCSingle=function(id,k) if id==333 then return "Mirefin Oracle" elseif id==334 then return "Dagun the Ravenous" elseif id==335 then return "Diseased Flayer" elseif id==111 then return "Mob Alpha" elseif id==222 then return "Mob Beta" end return "Some Other Buzzard" end,
           QueryObjectSingle=function(id,k)
             if k=="spawns" then if id==900 then return {[357]={{60,40}}} elseif id==901 then return {[33]={{20,20}}} end end
             if id==900 and k=="name" then return "Feralas Ahi Fishing Location" end if id==901 and k=="name" then return "Misty Reed Mahi Mahi Fishing Location" end return nil end}
@@ -476,7 +477,8 @@ local mo=sh.mobs["Mirefin Oracle"]
 check("its drop of the summoning item counts", mo and mo.drops==1 and mo.items==1 and sh.latest and sh.latest.item=="Enchanted Sea Kelp")
 sh.knownV=nil; sh.known={["Dagun the Ravenous"]=true}
 ev(f,"QUEST_LOG_UPDATE")
-check("a quest saved before this picks up the new sources", sh.known["Mirefin Oracle"] and sh.knownV==2)
+check("a quest saved before this picks up the new sources", sh.known["Mirefin Oracle"] and sh.knownV==3)
+check("and the mobs Questie names in an extra objective", sh.known["Diseased Flayer"])
 
 print("== hovering a quest's part of the XP bar shows that quest, Alt-click focuses it")
 QuestMobTrackerDB.focus=nil
@@ -713,6 +715,20 @@ ns.Refresh()
 check("and it keeps up as they go", objT[2] and objT[2]:find("3/4", 1, true))
 pcall(slotG._s.OnMouseUp, slotG, "LeftButton")
 check("Alt-click again stops", ns.watchMember == nil)
+print("== a mob whose tooltip names your quest becomes a source")
+local oldTN = target.name; target.name = "Diseased Flayer"
+local secretLine = {}; local savedISV = issecretvalue; issecretvalue = function(v) return v == secretLine end
+C_TooltipInfo.GetUnit = function(u) if u=="target" then return {lines={
+  secretLine, {type=1, id=qid, leftText="[55] "..ns.picked.title},
+  {type=2, leftText="6/15 Darrowshire Spirits Freed", numFulfilled=6, numRequired=15, completed=false}}} end end
+ns.party.frame._s.OnEvent(nil, "PLAYER_TARGET_CHANGED")
+check("not from a mob you can't attack", not ns.picked.members["Diseased Flayer"])
+UnitCanAttack = function() return true end
+ns.party.frame._s.OnEvent(nil, "PLAYER_TARGET_CHANGED")
+local listed = false; for _, n in ipairs(ns.QuestMobNames(ns.picked)) do if n == "Diseased Flayer" then listed = true end end
+check("an attackable mob naming the quest is listed", ns.picked.members["Diseased Flayer"] and listed)
+check("even with a secret line in the tooltip, and it says so", sawLine("Diseased Flayer added to"))
+ns.picked.members["Diseased Flayer"] = nil; UnitCanAttack = nil; issecretvalue = savedISV; target.name = oldTN
 target.exists = oldTE; C_TooltipInfo.GetUnit = nil
 fsA.SetText, fsB.SetText = setA, setB; IsAltKeyDown = savedAltW; IsInGroup = savedIG
 C_TooltipInfo = nil; Enum = savedEnum; ns.Refresh()

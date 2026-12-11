@@ -53,7 +53,11 @@ party.frame:SetScript("OnEvent", function(_, event, prefix, msg, _, sender)
     if event == "GROUP_ROSTER_UPDATE" then party.asked = {}; return end
     if event == "PLAYER_TARGET_CHANGED" or event == "UPDATE_MOUSEOVER_UNIT" then   -- what party members are on, from the mob's tooltip
         local unit = event == "PLAYER_TARGET_CHANGED" and "target" or "mouseover"
-        if party.Learn and C_TooltipInfo and C_TooltipInfo.GetUnit and UnitExists(unit) then pcall(party.Learn, C_TooltipInfo.GetUnit(unit)) end
+        if party.Learn and C_TooltipInfo and C_TooltipInfo.GetUnit and UnitExists(unit) then
+            local data = C_TooltipInfo.GetUnit(unit)
+            pcall(party.Learn, data)
+            pcall(party.LearnSources, unit, data)
+        end
         return
     end
     if prefix ~= PREFIX or type(msg) ~= "string" or type(sender) ~= "string" then return end
@@ -259,6 +263,61 @@ function party.Learn(data)
             end
         end
     end
+end
+-- A mob whose tooltip names one of your quests is one of its sources, even when Questie lists another
+-- (the ghouls you kill to free Darrowshire spirits): it joins the quest's list, with any kills held for it.
+-- the quest ids a unit's tooltip names; secret lines (a unit in combat) are skipped, not the whole tooltip
+local function TooltipQuestIds(data)
+    local LT, ids = Enum and Enum.TooltipDataLineType, {}
+    if not (LT and LT.QuestTitle) or type(data) ~= "table" or SecretVal(data) then return ids end
+    Surface(data)
+    local lines = data.lines
+    if type(lines) ~= "table" or SecretVal(lines) then return ids end
+    for _, line in ipairs(lines) do
+        if type(line) == "table" and not SecretVal(line) then
+            Surface(line)
+            local kind, id = line.type, line.id
+            if not SecretVal(kind) and kind == LT.QuestTitle and not SecretVal(id) and type(id) == "number" then ids[id] = true end
+        end
+    end
+    return ids
+end
+function party.LearnSources(unit, data)
+    if not (UnitCanAttack and UnitCanAttack("player", unit)) or UnitIsPlayer(unit) then return end
+    local name = UName(unit)
+    if type(name) ~= "string" or name == "" then return end
+    local ids = TooltipQuestIds(data)
+    for _, s in ipairs(ActiveSessions()) do
+        if s.questId and ids[s.questId] and not s.members[name] then
+            s.members[name] = true
+            ns.Adopt(s, name)
+            print_(name .. " added to '" .. s.title .. "': its tooltip names the quest.")
+            if ns.Refresh then pcall(ns.Refresh) end
+        end
+    end
+end
+-- /qmt tip: what the game's tooltip data for your target holds, to see why a mob isn't picked up
+function party.TipDump()
+    local u = UnitExists("target") and "target" or (UnitExists("mouseover") and "mouseover")
+    if not u then print_("Target a mob first."); return end
+    if not (C_TooltipInfo and C_TooltipInfo.GetUnit) then print_("C_TooltipInfo.GetUnit isn't available."); return end
+    local data = C_TooltipInfo.GetUnit(u)
+    local function show(v) if SecretVal(v) then return "<secret>" end return tostring(v) end
+    print_("Tooltip of " .. show(UName(u)) .. ": attackable " .. show(UnitCanAttack and UnitCanAttack("player", u))
+        .. ", in combat " .. show(InCombatLockdown and InCombatLockdown()))
+    if type(data) ~= "table" or SecretVal(data) then print_("  data: " .. show(data)); return end
+    Surface(data)
+    if type(data.lines) ~= "table" or SecretVal(data.lines) then print_("  lines: " .. show(data.lines)); return end
+    for i, line in ipairs(data.lines) do
+        if type(line) ~= "table" or SecretVal(line) then print_("  " .. i .. ": " .. show(line))
+        else
+            Surface(line)
+            print_(string.format("  %d: type %s, id %s, %s", i, show(line.type), show(line.id), show(line.leftText)))
+        end
+    end
+    local t = {}
+    for id in pairs(TooltipQuestIds(data)) do t[#t + 1] = tostring(id) end
+    print_("  quest ids read: " .. (#t > 0 and table.concat(t, ", ") or "none"))
 end
 local function AllDone(objs, complete)
     if complete then return true end

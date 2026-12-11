@@ -46,6 +46,7 @@ The window stays on the quest focused in the game's tracker, even while you kill
 - `/qmt zonedebug` lists what zone tracking sees for the zone you're in, and tries to track its quests.
 - `/qmt party` lists your party members and whether each runs Quest Mob Tracker (with its version) and Questie. Hovering a segment of the party row says the same.
 - `/qmt partytest` shows four made-up party members on the shown quest, one of each kind, to see how the party row looks. Run it again to stop.
+- `/qmt tip` lists what the game's tooltip data holds for your target: each line's type, quest id and text. Useful when a mob isn't picked up.
 - `/qmt debug` prints the addon version and what the quest log returns. Handy for bug reports.
 
 ## Licence

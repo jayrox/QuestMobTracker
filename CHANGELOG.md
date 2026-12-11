@@ -2,6 +2,12 @@
 
 Versions follow [Semantic Versioning](https://semver.org): MAJOR.MINOR.PATCH.
 
+## 0.4.69
+
+- A quest's sources also include the mobs Questie names in its extra objectives, like the ghouls you slay to free the spirits in Defenders of Darrowshire. Quests already in your log pick them up.
+- A mob whose game tooltip names one of your quests joins that quest's sources.
+- `/qmt tip` lists what the game's tooltip data holds for your target.
+
 ## 0.4.68
 
 - The party row reads each member's progress from the game itself, the same counts the mob tooltips show, so party members don't need any addon for it. Questie's shared progress fills in when the game's isn't there.

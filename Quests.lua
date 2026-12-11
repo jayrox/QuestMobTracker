@@ -45,6 +45,14 @@ local function QuestieMobs(questId)
             for _, id in ipairs(type(o[1]) == "table" and o[1] or {}) do addNpc(id) end
             addNpc(o[2])
         end
+        -- Questie's extra objectives: mobs it names on its own ("Slay ghouls to free Darrowshire spirits")
+        local extra = DB.QueryQuestSingle(questId, "extraObjectives")
+        for _, o in ipairs(type(extra) == "table" and extra or {}) do
+            for _, ref in ipairs(type(o) == "table" and type(o[5]) == "table" and o[5] or {}) do
+                if ref[1] == "monster" or ref[1] == "killcredit" then addNpc(ref[2])
+                elseif ref[1] == "object" then addObj(ref[2]) end
+            end
+        end
         for _, o in ipairs(objectives[2] or {}) do addObj(o[1]) end            -- object objectives
         for _, o in ipairs(objectives[3] or {}) do                              -- item objectives
             local drops = o[1] and DB.QueryItemSingle(o[1], "npcDrops")
@@ -630,10 +638,10 @@ local function ScanQuests()
             s.rewardMoney = QuestRewardMoney(q.questId) or s.rewardMoney
             s.isObject = s.isObject or {}
             if s.started == nil and s.elapsed > 5 then s.started = true end
-            -- knownV 2: also the sources of the quest's required items, so sessions saved before that are read again
-            if s.knownV ~= 2 or (not s.known and not s.knownObjs) then
+            -- knownV 3: also required items' sources and Questie's extra objectives, so sessions saved before that are read again
+            if s.knownV ~= 3 or (not s.known and not s.knownObjs) then
                 local k, ko, si = QuestieMobs(q.questId)   -- nil until Questie's DB is ready
-                if k or ko or si then s.known, s.knownObjs, s.sourceItems, s.knownV = k, ko, si, 2 end
+                if k or ko or si then s.known, s.knownObjs, s.sourceItems, s.knownV = k, ko, si, 3 end
             end
             for _, o in ipairs(objs) do
                 -- with Questie data, ignore "monster" objectives that aren't real mobs

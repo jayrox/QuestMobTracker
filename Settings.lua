@@ -289,6 +289,8 @@ SlashCmdList["QMT"] = function(input)
         ZoneDebug()
     elseif cmd == "party" then
         ns.party.Report()
+    elseif cmd == "tip" then
+        ns.party.TipDump()
     elseif cmd == "partytest" then
         ns.partyDemo = not ns.partyDemo or nil
         print_(ns.partyDemo and "Party preview on: four made-up party members on the shown quest (a mage partway, a paladin done, a priest who turned it in, a rogue still on the quest before it). /qmt partytest again to stop."
