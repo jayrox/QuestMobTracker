@@ -88,6 +88,44 @@ local function Watched(questId)
     if not (C_QuestLog and C_QuestLog.GetQuestWatchType) then return true end
     return C_QuestLog.GetQuestWatchType(questId) ~= nil
 end
+-- Questie's tracker keeps its own list. With its "auto track" on (the default) it lists every quest you haven't
+-- untracked in Questie, including ones the game doesn't watch, like those past the game's limit on tracked quests.
+-- So "shown" means watched by the game or listed by Questie, and hiding a quest has to tell both.
+local function QuestieTrackerModule()
+    local p = QuestieProfile()
+    if not (p and p.trackerEnabled) then return nil end
+    local ok, T = pcall(function() return QuestieLoader:ImportModule("QuestieTracker") end)
+    if ok and type(T) == "table" and T.IsTrackedByQuestie then return T end
+end
+local function QuestieLists(questId)
+    local T = QuestieTrackerModule()
+    if not T then return false end
+    local ok, r = pcall(T.IsTrackedByQuestie, questId)
+    return ok and r and true or false
+end
+local function Shown(questId) return Watched(questId) or QuestieLists(questId) end
+local function Unshow(questId)
+    if C_QuestLog and C_QuestLog.RemoveQuestWatch and C_QuestLog.GetQuestWatchType and Watched(questId) then
+        pcall(C_QuestLog.RemoveQuestWatch, questId)   -- Questie's hook on this untracks it there too, when it can
+    end
+    if QuestieLists(questId) then
+        local T = QuestieTrackerModule()
+        if T.UntrackQuestId then pcall(T.UntrackQuestId, T, questId) end
+    end
+end
+-- list a quest in Questie's tracker without a game watch (past the game's limit). True when it changed anything.
+local function QuestieList(questId)
+    if not QuestieTrackerModule() or QuestieLists(questId) then return false end
+    local p, c = QuestieProfile(), Questie.db.char
+    if type(c) ~= "table" then return false end
+    if p.autoTrackQuests then
+        if type(c.AutoUntrackedQuests) == "table" then c.AutoUntrackedQuests[questId] = nil end
+    else
+        if type(c.TrackedQuests) ~= "table" then c.TrackedQuests = {} end
+        c.TrackedQuests[questId] = true
+    end
+    return true
+end
 
 -- "Track every quest in the zone": works with or without Questie. Every quest of the zone you're in gets a watch
 -- (plus, with Questie, quests from other zones with work there). Quests it tracked are untracked again once you're
@@ -124,9 +162,9 @@ local function TrackZoneQuests()
         zt.stripped = zone
         local n = 0
         for _, q in ipairs(log) do
-            if q.questId and not here[q.questId] and q.questId ~= focused and Watched(q.questId) then
-                pcall(C_QuestLog.RemoveQuestWatch, q.questId)
-                if not Watched(q.questId) then auto[q.questId] = nil; n = n + 1 end
+            if q.questId and not here[q.questId] and q.questId ~= focused and Shown(q.questId) then
+                Unshow(q.questId)
+                if not Shown(q.questId) then auto[q.questId] = nil; n = n + 1 end
             end
         end
         if n > 0 then Notice(string.format("Untracked %d quest%s from other zones.", n, n == 1 and "" or "s")) end
@@ -314,23 +352,33 @@ function zt.RunUpdate(starting)
     local had = {}
     for _, id in ipairs(run.tracked) do had[id] = true end
     local focus = SuperTrackedId()   -- the quest focused in the game's tracker stays tracked, and is tracked if it isn't
+    local listed = false   -- quests listed in Questie's tracker directly: it needs an update
     for _, q in ipairs(log) do
-        if q.questId and q.questId == focus and not q.complete and not Watched(focus) then pcall(W.AddQuestWatch, focus) end
-        if (starting or not ns.db.runLetTrack) and q.questId and q.questId ~= focus and not q.complete and Watched(q.questId) then
-            pcall(W.RemoveQuestWatch, q.questId)
+        if q.questId and q.questId == focus and not q.complete and not Shown(focus) then
+            pcall(W.AddQuestWatch, focus)
+            if not Watched(focus) and QuestieList(focus) then listed = true end
+        end
+        -- Shown, not just watched: Questie's tracker lists quests the game doesn't watch (see QuestieLists)
+        if (starting or not ns.db.runLetTrack) and q.questId and q.questId ~= focus and not q.complete and Shown(q.questId) then
+            Unshow(q.questId)
             if not had[q.questId] then had[q.questId] = true; run.tracked[#run.tracked + 1] = q.questId end
         end
     end
-    local done, n, refused = 0, 0, 0
+    local done, n, refused, full = 0, 0, 0, false
     for _, q in ipairs(log) do
         if q.questId and q.complete then
             done = done + 1
-            -- each one only once, so a quest you untrack yourself stays untracked; after one refusal, stop trying
-            -- until a hand-in makes room (each refused add puts an error on screen)
-            if not run.added[q.questId] and not Watched(q.questId) and refused == 0 then
-                pcall(W.AddQuestWatch, q.questId)
+            -- each one only once, so a quest you untrack yourself stays untracked; after one refusal, stop asking the
+            -- game until a hand-in makes room (each refused add puts an error on screen). Questie's tracker can
+            -- still list the rest.
+            if not run.added[q.questId] and not Shown(q.questId) then
+                if not full then
+                    pcall(W.AddQuestWatch, q.questId)
+                    if not Watched(q.questId) then full = true end
+                end
+                if not Watched(q.questId) and QuestieList(q.questId) then listed = true end
             end
-            if Watched(q.questId) then
+            if Shown(q.questId) then
                 if not run.added[q.questId] then n = n + 1 end
                 run.added[q.questId] = true
             elseif not run.added[q.questId] then
@@ -338,6 +386,7 @@ function zt.RunUpdate(starting)
             end
         end
     end
+    if listed then UpdateQuestieTracker() end
     pcall(zt.ExpandForRun, run)
     if done == 0 and not starting then zt.EndRun("Turn-in run done: nothing left to hand in.") end
     return n, refused
@@ -352,7 +401,7 @@ function zt.StartRun()
     for _, q in ipairs(ReadQuestLog()) do
         if q.questId then
             if q.complete then any = true
-            elseif Watched(q.questId) and q.questId ~= focus then tracked[#tracked + 1] = q.questId end
+            elseif Shown(q.questId) and q.questId ~= focus then tracked[#tracked + 1] = q.questId end
         end
     end
     if not any then print_("No completed quests in your log to hand in."); return end
@@ -379,12 +428,17 @@ function zt.EndRun(msg)
     for _, q in ipairs(ReadQuestLog()) do if q.questId then inLog[q.questId] = true end end
     -- back to how it was: the run's quests untracked, yours tracked again
     for id in pairs(run.added or {}) do
-        if inLog[id] and Watched(id) then pcall(W.RemoveQuestWatch, id) end
+        if inLog[id] and Shown(id) then Unshow(id) end
     end
+    local full = false
     for _, id in ipairs(run.tracked or {}) do
-        if inLog[id] and not Watched(id) then
-            pcall(W.AddQuestWatch, id)
-            if not Watched(id) then break end   -- the game's limit: the rest stay untracked
+        if inLog[id] and not Shown(id) then
+            if not full then
+                pcall(W.AddQuestWatch, id)
+                full = not Watched(id)
+            end
+            -- past the game's limit: listed in Questie's tracker if it's on, otherwise left untracked
+            if not Watched(id) then QuestieList(id) end
         end
     end
     local c = Questie and Questie.db and Questie.db.char and Questie.db.char.collapsedZones

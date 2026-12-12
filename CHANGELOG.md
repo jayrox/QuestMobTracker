@@ -2,6 +2,12 @@
 
 Versions follow [Semantic Versioning](https://semver.org): MAJOR.MINOR.PATCH.
 
+## 0.4.70
+
+- Turn-in runs also untrack quests in progress that only Questie's tracker lists. With Questie's "auto track" on, its tracker shows quests the game doesn't track, like those past the game's limit on tracked quests, so a run could leave most of your quests showing.
+- Completed quests past the game's limit are listed in Questie's tracker during a run, and quests you had tracked come back there after it when the game's tracker is full.
+- "Untrack quests from other zones" also untracks the quests only Questie's tracker lists.
+
 ## 0.4.69
 
 - A quest's sources also include the mobs Questie names in its extra objectives, like the ghouls you slay to free the spirits in Defenders of Darrowshire. Quests already in your log pick them up.

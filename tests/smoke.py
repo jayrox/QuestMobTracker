@@ -378,6 +378,33 @@ SlashCmdList.QMT("turnins"); SlashCmdList.QMT("turnins")
 check("it says so", sawLine("Turn-in run stopped."))
 local same=true; for id in pairs(before) do if not watched[id] then same=false end end
 check("the quests tracked before are tracked again", same and not QuestMobTrackerDB.turnInRun)
+print("== a turn-in run with Questie's tracker listing quests the game doesn't watch")
+-- Questie's "auto track" lists every quest you haven't untracked in Questie, past the game's limit too
+local qLoader, qSavedChar = QuestieLoader, Questie.db.char
+local inQLog = {[70]=true,[71]=true,[72]=true,[73]=true,[74]=true}
+local QT = {}
+function QT.IsTrackedByQuestie(id) return inQLog[id] and not Questie.db.char.AutoUntrackedQuests[id] or false end
+function QT:UntrackQuestId(id) Questie.db.char.AutoUntrackedQuests[id] = true end
+function QT:Update() end
+QuestieLoader = {ImportModule=function(self, m) if m=="QuestieTracker" then return QT end return qLoader:ImportModule(m) end}
+Questie.db.profile.trackerEnabled, Questie.db.profile.autoTrackQuests = true, true
+Questie.db.char = {AutoUntrackedQuests={[73]=true,[74]=true}, collapsedZones={}}
+for id in pairs(watched) do watched[id] = nil end
+watched[70] = true; cap = 1   -- the game watches one quest; Questie lists the rest
+SlashCmdList.QMT("turnins")
+local au = Questie.db.char.AutoUntrackedQuests
+check("quests in progress only Questie lists are untracked in Questie too", au[71] and au[72] and not watched[70])
+check("a completed quest past the game's limit is listed in Questie", watched[73] and not watched[74] and not au[74])
+au[71] = nil; ev(f,"QUEST_LOG_UPDATE"); flush()   -- Questie lists a quest again on progress
+check("one Questie lists again during the run is untracked again", au[71])
+cap = 1; SlashCmdList.QMT("turnins")
+check("after the run the quests come back: in the game's tracker or Questie's", watched[70] and not au[71] and not au[72])
+check("and the run's hand-ins are untracked again", not watched[73] and au[74])
+QuestieLoader, Questie.db.char = qLoader, qSavedChar
+Questie.db.profile.trackerEnabled, Questie.db.profile.autoTrackQuests = nil, nil
+for id in pairs(watched) do watched[id] = nil end
+for id in pairs(before) do watched[id] = true end
+cap = 10
 print("== the minimap button's right-click menu")
 local mm; for _,fr in ipairs(frames) do if rawget(fr,'_s') and rawget(fr,'_s').OnDragStart and rawget(fr,'_s').OnClick then mm=fr end end
 local items
