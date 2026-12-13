@@ -722,6 +722,9 @@ fsA.SetText = function(_, t) objT[1] = t end; fsB.SetText = function(_, t) objT[
 local altW = true; local savedAltW = IsAltKeyDown; IsAltKeyDown = function() return altW end
 local savedIG = IsInGroup; IsInGroup = function() return true end
 local slotG; for _, g in ipairs(ns.partyRow.slots) do if g.member and g.member.name == "Grok" then slotG = g end end
+local bgC; slotG.bg.SetColorTexture = function(_, r, g, b, a) bgC = {r, g, b, a} end
+ns.Refresh()
+check("a member's segment is a dim shade of their class colour", bgC and bgC[1]==0.96 and bgC[2]==0.55 and bgC[3]==0.73 and bgC[4]==0.15)
 pcall(slotG._s.OnMouseUp, slotG, "LeftButton")
 check("Alt-click on a member with no quest seen says how to learn it", ns.watchMember == nil and sawLine("no other quest of theirs has been seen yet"))
 local oldTE = target.exists; target.exists = true

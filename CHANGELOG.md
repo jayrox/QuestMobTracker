@@ -2,6 +2,10 @@
 
 Versions follow [Semantic Versioning](https://semver.org): MAJOR.MINOR.PATCH.
 
+## 0.4.71
+
+- A party member's segment shows a dim shade of their class colour until their progress fills it, in place of grey. The member you're watching gets a stronger shade.
+
 ## 0.4.70
 
 - Turn-in runs also untrack quests in progress that only Questie's tracker lists. With Questie's "auto track" on, its tracker shows quests the game doesn't track, like those past the game's limit on tracked quests, so a run could leave most of your quests showing.

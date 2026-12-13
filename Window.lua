@@ -534,7 +534,8 @@ local function LayoutPartyRow(s, y, members)
             f.slots[i] = g
         end
         g.member = p
-        g.bg:SetColorTexture(1, 1, 1, p.name == ns.watchMember and 0.3 or 0.08)   -- the one you're watching stands out
+        -- a dim shade of their class colour until progress fills it; the one you're watching stands out
+        g.bg:SetColorTexture(p.r or 1, p.g or 1, p.b or 1, p.name == ns.watchMember and 0.4 or 0.15)
         g:SetWidth(sw)
         g:ClearAllPoints(); g:SetPoint("TOPLEFT", f, "TOPLEFT", (i - 1) * (sw + gap), 0)
         local frac, a, r, gr, b = p.frac or 0, 0.95, p.r, p.g, p.b
