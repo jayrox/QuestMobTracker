@@ -757,7 +757,13 @@ UnitCanAttack = function() return true end
 ns.party.frame._s.OnEvent(nil, "PLAYER_TARGET_CHANGED")
 local listed = false; for _, n in ipairs(ns.QuestMobNames(ns.picked)) do if n == "Diseased Flayer" then listed = true end end
 check("an attackable mob naming the quest is listed", ns.picked.members["Diseased Flayer"] and listed)
-check("even with a secret line in the tooltip, and it says so", sawLine("Diseased Flayer added to"))
+check("even with a secret line in the tooltip, and it says so", sawLine("Diseased Flayer added to known mobs for "..ns.picked.title))
+ns.picked.members["Diseased Flayer"] = nil; local savedKnown = ns.picked.known; ns.picked.known = {["Diseased Flayer"]=true}
+local before = #lines
+ns.party.frame._s.OnEvent(nil, "PLAYER_TARGET_CHANGED")
+local again = false; for i = before + 1, #lines do if lines[i]:find("added to", 1, true) then again = true end end
+check("a mob Questie already lists isn't announced", not again and not ns.picked.members["Diseased Flayer"])
+ns.picked.known = savedKnown
 ns.picked.members["Diseased Flayer"] = nil; UnitCanAttack = nil; issecretvalue = savedISV; target.name = oldTN
 target.exists = oldTE; C_TooltipInfo.GetUnit = nil
 fsA.SetText, fsB.SetText = setA, setB; IsAltKeyDown = savedAltW; IsInGroup = savedIG

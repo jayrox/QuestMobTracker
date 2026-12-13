@@ -288,10 +288,10 @@ function party.LearnSources(unit, data)
     if type(name) ~= "string" or name == "" then return end
     local ids = TooltipQuestIds(data)
     for _, s in ipairs(ActiveSessions()) do
-        if s.questId and ids[s.questId] and not s.members[name] then
+        if s.questId and ids[s.questId] and not ns.Related(s, name) then   -- not one already listed, by Questie or the log
             s.members[name] = true
             ns.Adopt(s, name)
-            print_(name .. " added to '" .. s.title .. "': its tooltip names the quest.")
+            print_(name .. " added to known mobs for " .. s.title)
             if ns.Refresh then pcall(ns.Refresh) end
         end
     end

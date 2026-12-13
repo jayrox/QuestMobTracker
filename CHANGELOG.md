@@ -2,6 +2,10 @@
 
 Versions follow [Semantic Versioning](https://semver.org): MAJOR.MINOR.PATCH.
 
+## 0.4.72
+
+- A mob added to a quest from its tooltip is only announced when the quest didn't already list it, and the message is shorter: "<mob> added to known mobs for <quest>".
+
 ## 0.4.71
 
 - A party member's segment shows a dim shade of their class colour until their progress fills it, in place of grey. The member you're watching gets a stronger shade.
