@@ -477,10 +477,19 @@ local function BuildUI()
     end
     local function ShowXPTooltip(self)
         local xp, mx = UnitXP("player"), UnitXPMax("player")
+        local rep = ns.barRepShown   -- max level: the faction shown as the experience bar
+        if rep then xp, mx = rep.value - rep.min, rep.max - rep.min end
         if not mx or mx <= 0 then return end
         AnchorBeside(self)
-        GameTooltip:AddLine("Level " .. (UnitLevel("player") or "?") .. " progress", 1, 0.82, 0)
-        GameTooltip:AddDoubleLine("Current", string.format("%d / %d (%.0f%%)", xp, mx, xp / mx * 100), 0.4, 0.7, 1, 1, 1, 1)
+        if rep then
+            local label = rep.standing and _G["FACTION_STANDING_LABEL" .. rep.standing]
+            local c = StandingColor(rep.standing) or { r = 0.4, g = 0.7, b = 1 }
+            GameTooltip:AddDoubleLine(rep.name, label or "", 1, 0.82, 0, c.r, c.g, c.b)
+            GameTooltip:AddDoubleLine("Current", string.format("%d / %d (%.0f%%)", xp, mx, xp / mx * 100), c.r, c.g, c.b, 1, 1, 1)
+        else
+            GameTooltip:AddLine("Level " .. (UnitLevel("player") or "?") .. " progress", 1, 0.82, 0)
+            GameTooltip:AddDoubleLine("Current", string.format("%d / %d (%.0f%%)", xp, mx, xp / mx * 100), 0.4, 0.7, 1, 1, 1, 1)
+        end
         GameTooltip:AddDoubleLine("Completed quests", string.format("+%d (%.0f%%)", ns.pendingXP, ns.pendingXP / mx * 100), 0.4, 0.9, 0.5, 1, 1, 1)
         if #completedQuests > 0 then
             if IsShiftKeyDown() then
@@ -494,7 +503,9 @@ local function BuildUI()
                         lastZone = zone
                     end
                     local reward = {}
-                    if c.xp > 0 then reward[#reward + 1] = "+" .. c.xp .. " XP" end
+                    if rep then
+                        if (c.rep or 0) ~= 0 then reward[#reward + 1] = string.format("%+d rep", c.rep) end
+                    elseif c.xp > 0 then reward[#reward + 1] = "+" .. c.xp .. " XP" end
                     if c.copper > 0 then reward[#reward + 1] = CoinText(c.copper) end
                     GameTooltip:AddDoubleLine("  " .. c.title, #reward > 0 and table.concat(reward, "   ") or "-", 0.85, 0.85, 0.85, 0.4, 0.9, 0.5)
                 end
@@ -589,7 +600,7 @@ local function BuildUI()
             if s.otherText and not s.complete then GameTooltip:AddLine(s.otherText, 0.85, 0.85, 0.85, true) end
         end
         local reward = {}
-        if (g.xp or 0) > 0 then reward[#reward + 1] = "+" .. g.xp .. " XP" end
+        if (g.xp or 0) > 0 then reward[#reward + 1] = ns.barRepShown and string.format("+%d %s", g.xp, ns.barRepShown.name) or ("+" .. g.xp .. " XP") end
         local money = s and s.rewardMoney or 0
         if money > 0 then reward[#reward + 1] = CoinText(money) end
         if #reward > 0 then GameTooltip:AddDoubleLine("Reward", table.concat(reward, "   "), 0.7, 0.7, 0.7, 0.4, 0.9, 0.5) end
@@ -723,4 +734,4 @@ end
 ns.BuildUI, ns.QuestMobNames, ns.WHITE, ns.ACCENT, ns.W = BuildUI, QuestMobNames, WHITE, ACCENT, W
 ns.PAD, ns.MAX_MOBS, ns.MAX_OBJ, ns.OBJ_H, ns.PROGRESS_STOPS = PAD, MAX_MOBS, MAX_OBJ, OBJ_H, PROGRESS_STOPS
 ns.ProgressColor, ns.QuestBarRGB, ns.ROW_H, ns.ObjectIcon, ns.ShortMoney = ProgressColor, QuestBarRGB, ROW_H, ObjectIcon, ShortMoney
-ns.Ago, ns.FactionStandings, ns.Text = Ago, FactionStandings, Text
+ns.Ago, ns.FactionStandings, ns.Text, ns.StandingColor = Ago, FactionStandings, Text, StandingColor

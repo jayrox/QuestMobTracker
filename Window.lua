@@ -734,10 +734,16 @@ ns.Refresh = function()
                 local isObj = (s.isObject and s.isObject[name]) or (s.knownObjs and s.knownObjs[name] and not (s.known and s.known[name]))
                 r.name:SetText(isObj and (ObjectIcon() .. name) or name)
                 local other = s.other and s.other[name]   -- vendor, crafted, mail...
-                r.cols.kills:SetText(((isObj or other) and m.kills == 0) and "-" or m.kills)   -- objects: fishing catches
-                r.cols.drops:SetText(hasItem and m.items or "-")
-                r.cols.xp:SetText(m.xp)
-                r.cols.gold:SetText(ShortMoney(m.copper))
+                if s.objectiveOnly and s.objectiveOnly[name] and m.kills == 0 and m.drops == 0 and m.items == 0 then
+                    -- what the objective counts, not a mob to fight: no numbers to show
+                    r.cols.kills:SetText(""); r.cols.drops:SetText(""); r.cols.xp:SetText("")
+                    r.cols.gold:SetText("|cff8c919eobjective|r")
+                else
+                    r.cols.kills:SetText(((isObj or other) and m.kills == 0) and "-" or m.kills)   -- objects: fishing catches
+                    r.cols.drops:SetText(hasItem and m.items or "-")
+                    r.cols.xp:SetText(m.xp)
+                    r.cols.gold:SetText(ShortMoney(m.copper))
+                end
                 local dim = (m.kills == 0 and m.items == 0)
                 r.name:SetTextColor(dim and 0.55 or 1, dim and 0.57 or 1, dim and 0.62 or 1)
                 r:Show()
@@ -866,6 +872,16 @@ ns.Refresh = function()
     if okRow and rowEnd then y = rowEnd end
     local height = -y + PAD
     local xp, mx = UnitXP("player"), UnitXPMax("player")
+    -- at max level with a faction shown as the experience bar: that reputation, and what each quest gives it
+    local rep = ns.WatchedRep and ns.WatchedRep()
+    if (rep and rep.id) ~= (ns.barRep and ns.barRep.id) and not ns.repScanDue then   -- another faction: read the rewards again
+        ns.repScanDue = true
+        C_Timer.After(0, function() ns.repScanDue = nil; pcall(ns.ScanQuests) end)
+    end
+    if rep then xp, mx = rep.value - rep.min, rep.max - rep.min end
+    local c = rep and ns.StandingColor(rep.standing)
+    if c then ns.ui.xpBar.cur:SetColorTexture(c.r, c.g, c.b, 0.95) else ns.ui.xpBar.cur:SetColorTexture(0.25, 0.55, 1, 0.95) end
+    ns.barRepShown = rep
     if xp and mx and mx > 0 then
         local bw = W - PAD * 2
         local curW = bw * math.min(1, xp / mx)

@@ -25,7 +25,7 @@ end
 -- Optional: Questie's database. Returns a set of mob names (or nil) for a quest.
 local function QuestieMobs(questId)
     if not questId or not QuestieLoader or not QuestieLoader.ImportModule then return nil end
-    local ok, result, result2, result3 = pcall(function()
+    local ok, result, result2, result3, result4 = pcall(function()
         local DB = QuestieLoader:ImportModule("QuestieDB")
         if not DB or not DB.QueryQuestSingle then return nil end
         local objectives = DB.QueryQuestSingle(questId, "objectives")
@@ -36,11 +36,14 @@ local function QuestieMobs(questId)
             local name = id and DB.QueryObjectSingle and DB.QueryObjectSingle(id, "name")
             if name and not objects[name] then objects[name] = true; ocount = ocount + 1 end
         end
-        local function addNpc(id)
+        local fromMain, elsewhere, extraNpc = {}, {}, false   -- which creatures only the main objective names
+        local function addNpc(id, main)
             local name = id and DB.QueryNPCSingle(id, "name")
-            if name and not names[name] then names[name] = true; count = count + 1 end
+            if not name then return end
+            if main then fromMain[name] = true else elsewhere[name] = true end
+            if not names[name] then names[name] = true; count = count + 1 end
         end
-        for _, o in ipairs(objectives[1] or {}) do addNpc(o[1]) end            -- creature objectives
+        for _, o in ipairs(objectives[1] or {}) do addNpc(o[1], true) end      -- creature objectives
         for _, o in ipairs(objectives[5] or {}) do                              -- kill credit objectives
             for _, id in ipairs(type(o[1]) == "table" and o[1] or {}) do addNpc(id) end
             addNpc(o[2])
@@ -49,7 +52,7 @@ local function QuestieMobs(questId)
         local extra = DB.QueryQuestSingle(questId, "extraObjectives")
         for _, o in ipairs(type(extra) == "table" and extra or {}) do
             for _, ref in ipairs(type(o) == "table" and type(o[5]) == "table" and o[5] or {}) do
-                if ref[1] == "monster" or ref[1] == "killcredit" then addNpc(ref[2])
+                if ref[1] == "monster" or ref[1] == "killcredit" then addNpc(ref[2]); extraNpc = true
                 elseif ref[1] == "object" then addObj(ref[2]) end
             end
         end
@@ -70,10 +73,18 @@ local function QuestieMobs(questId)
             for _, id in ipairs(DB.QueryItemSingle(itemId, "npcDrops") or {}) do addNpc(id) end
             for _, id in ipairs(DB.QueryItemSingle(itemId, "objectDrops") or {}) do addObj(id) end
         end
-        return count > 0 and names or nil, ocount > 0 and objects or nil, scount > 0 and srcItems or nil
+        -- with mobs to kill from an extra objective, a creature only the main objective names is what you
+        -- collect, not fight (the Darrowshire spirits you free): shown as "objective" until it gets a kill
+        local objOnly
+        if extraNpc then
+            for name in pairs(fromMain) do
+                if not elsewhere[name] then objOnly = objOnly or {}; objOnly[name] = true end
+            end
+        end
+        return count > 0 and names or nil, ocount > 0 and objects or nil, scount > 0 and srcItems or nil, objOnly
     end)
     if not ok then return nil end
-    return result, result2, result3
+    return result, result2, result3, result4
 end
 
 -- Optional (Questie): for each objective item, the world objects that give it, and whether any creature drops it.
@@ -373,7 +384,54 @@ end
 local function QuestRewardXP(questId) return CachedReward("xp", questId, FetchRewardXP) end
 local function QuestRewardMoney(questId) return CachedReward("money", questId, FetchRewardMoney) end
 
-ns.pendingXP = 0   -- reward XP of every completed quest in the log (not yet turned in)
+-- At max level, with a faction shown as the experience bar, the level bar tracks that reputation in place of XP:
+-- { name =, id =, standing =, min =, max =, value = }, or nil.
+local function WatchedRep()
+    local lvl, cap = UnitLevel("player"), GetMaxPlayerLevel and GetMaxPlayerLevel()
+    local atMax = (IsPlayerAtEffectiveMaxLevel and IsPlayerAtEffectiveMaxLevel())
+        or (type(lvl) == "number" and type(cap) == "number" and cap > 0 and lvl >= cap)
+        or (not cap and UnitXPMax and (UnitXPMax("player") or 0) <= 0)   -- no XP left to earn
+    if not atMax then return nil end
+    if C_Reputation and C_Reputation.GetWatchedFactionData then
+        local d = C_Reputation.GetWatchedFactionData()
+        if type(d) == "table" and type(d.name) == "string" and d.name ~= "" and d.factionID and d.factionID > 0 then
+            return { name = d.name, id = d.factionID, standing = d.reaction, min = d.currentReactionThreshold or 0,
+                max = d.nextReactionThreshold or 0, value = d.currentStanding or 0 }
+        end
+    end
+    if GetWatchedFactionInfo then
+        local name, standing, mn, mx, value, id = GetWatchedFactionInfo()
+        if type(name) == "string" and name ~= "" then
+            return { name = name, id = id, standing = standing, min = mn or 0, max = mx or 0, value = value or 0 }
+        end
+    end
+end
+-- Optional (Questie): the reputation a quest gives a faction, with Questie's bonuses (Diplomat and the like); its raw
+-- database value if that fails. Also returns why the first try failed, for /qmt debug.
+local function QuestRepReward(questId, factionId, factionName)
+    -- what the quest gave when you last turned it in wins: it's what the game paid, and it covers quests Questie lacks
+    local learned = questId and factionName and ns.db and ns.db.repLearned and ns.db.repLearned[questId]
+    if learned and learned[factionName] then return learned[factionName], nil, true end
+    if not questId or not factionId or not QuestieLoader or not QuestieLoader.ImportModule then return 0 end
+    local function Sum(list)
+        local n = 0
+        for _, e in ipairs(type(list) == "table" and list or {}) do
+            if type(e) == "table" and e[1] == factionId and type(e[2]) == "number" then n = n + e[2] end
+        end
+        return n
+    end
+    local ok, total = pcall(function()
+        local QR = QuestieLoader:ImportModule("QuestieReputation")
+        return Sum(QR.GetReputationReward(questId))
+    end)
+    if ok then return total end
+    local ok2, raw = pcall(function()
+        return Sum(QuestieLoader:ImportModule("QuestieDB").QueryQuestSingle(questId, "reputationReward"))
+    end)
+    return ok2 and raw or 0, tostring(total)
+end
+
+ns.pendingXP = 0   -- reward XP of every completed quest in the log (not yet turned in); reputation, in rep mode
 local pendingList = {}  -- reward XP of each completed quest, for the bar dividers
 local pendingTitles = {}  -- the title of each pendingList entry, to light up the shown quest's segment
 local pendingIds = {}  -- the quest ID of each pendingList entry, to open it in the quest log
@@ -400,6 +458,30 @@ local lastTurnInAt = -100
 local reward = { at = -100, used = true }   -- latest quest reward line (Experience gained / Received money)
 local left = {}                              -- quests that just left the log and haven't been explained yet
 
+-- Reputation a turn-in gave, learned from the reputation lines that come with it, for quests Questie has no reward
+-- for (Forever's own, like the Scourge invasion ones): saved as questId -> faction -> amount. The lines can come
+-- just before or after the turn-in; a mob kill's few points nearby lose to the larger quest reward.
+local repNear, lastTurnIn, learning = {}, nil, {}   -- learning: questId -> factions already seen at this turn-in
+local function LearnRep(questId, name, n)
+    if not questId or not name or not n or n <= 0 then return end
+    ns.db.repLearned = ns.db.repLearned or {}
+    local t = ns.db.repLearned[questId] or {}
+    ns.db.repLearned[questId] = t
+    local seen = learning[questId] or {}
+    learning[questId] = seen
+    t[name] = seen[name] and math.max(t[name] or 0, n) or n   -- a new turn-in replaces what the last one gave
+    seen[name] = true
+end
+local function RepGained(name, n)
+    local now = GetTime()
+    if lastTurnIn and now - lastTurnIn.at < PAIR_WINDOW then
+        LearnRep(lastTurnIn.id, name, n)
+    else
+        for i = #repNear, 1, -1 do if now - repNear[i].at > PAIR_WINDOW then table.remove(repNear, i) end end
+        repNear[#repNear + 1] = { name = name, n = n, at = now }
+    end
+end
+
 local function CountTurnIn(title, via)
     local now = GetTime()
     -- counted already: a late signal for the same turn-in can follow a minute later
@@ -411,6 +493,14 @@ local function CountTurnIn(title, via)
     end
     turns.at[title] = now
     lastTurnInAt = now
+    local qid
+    for id, t in pairs(titleById) do if t == title and id > 0 then qid = id end end
+    if qid then
+        learning[qid] = nil
+        lastTurnIn = { id = qid, at = now }
+        for _, r in ipairs(repNear) do if now - r.at < PAIR_WINDOW then LearnRep(qid, r.name, r.n) end end
+        wipe(repNear)
+    end
     -- a reward line belonging to this turn-in must not be matched with some other quest leaving the log
     if now - reward.at < PAIR_WINDOW then reward.used = true end
     for i = #left, 1, -1 do if left[i].title == title then table.remove(left, i) end end
@@ -565,6 +655,13 @@ local function ScanQuests()
     wipe(inProgress)
     wipe(completedQuests)
     ns.completeCount = 0
+    local rep = WatchedRep()
+    ns.barRep = rep
+    -- what a quest adds to the bar: its XP, or in rep mode the reputation it gives the watched faction
+    local function BarAmount(questId)
+        if rep then return (QuestRepReward(questId, rep.id, rep.name)) end
+        return QuestRewardXP(questId) or 0
+    end
     for _, q in ipairs(log) do
         titleById[q.questId or 0] = q.title
         turns.inLog[q.title] = true
@@ -572,9 +669,10 @@ local function ScanQuests()
         if turns.at[q.title] and GetTime() - turns.at[q.title] > 15 then turns.at[q.title] = nil end
         if q.complete then
             ns.completeCount = ns.completeCount + 1
-            local r = QuestRewardXP(q.questId) or 0
+            local r = BarAmount(q.questId)
             local money = QuestRewardMoney(q.questId)   -- also warms the cache while the quest is still in the log
-            completedQuests[#completedQuests + 1] = { title = q.title, zone = q.zone, xp = r, copper = money or 0 }
+            completedQuests[#completedQuests + 1] = { title = q.title, zone = q.zone, xp = QuestRewardXP(q.questId) or 0,
+                rep = rep and r or nil, copper = money or 0 }
             pend = pend + r
             if r > 0 then pendingList[#pendingList + 1] = r; pendingTitles[#pendingList] = q.title; pendingIds[#pendingList] = q.questId end
         else
@@ -587,7 +685,7 @@ local function ScanQuests()
                 else sum = sum + ((o.finished and o.finished ~= 0) and 1 or 0) end
                 n = n + 1
             end
-            local r = QuestRewardXP(q.questId) or 0
+            local r = BarAmount(q.questId)
             if r > 0 then
                 inProgress[#inProgress + 1] = { title = q.title, questId = q.questId, xp = r, frac = n > 0 and sum / n or 0, watched = q.watched }
             end
@@ -638,10 +736,11 @@ local function ScanQuests()
             s.rewardMoney = QuestRewardMoney(q.questId) or s.rewardMoney
             s.isObject = s.isObject or {}
             if s.started == nil and s.elapsed > 5 then s.started = true end
-            -- knownV 3: also required items' sources and Questie's extra objectives, so sessions saved before that are read again
-            if s.knownV ~= 3 or (not s.known and not s.knownObjs) then
-                local k, ko, si = QuestieMobs(q.questId)   -- nil until Questie's DB is ready
-                if k or ko or si then s.known, s.knownObjs, s.sourceItems, s.knownV = k, ko, si, 3 end
+            -- knownV 4: also required items' sources, Questie's extra objectives and the objective-only creatures,
+            -- so sessions saved before that are read again
+            if s.knownV ~= 4 or (not s.known and not s.knownObjs) then
+                local k, ko, si, oo = QuestieMobs(q.questId)   -- nil until Questie's DB is ready
+                if k or ko or si then s.known, s.knownObjs, s.sourceItems, s.objectiveOnly, s.knownV = k, ko, si, oo, 4 end
             end
             for _, o in ipairs(objs) do
                 -- with Questie data, ignore "monster" objectives that aren't real mobs
@@ -687,6 +786,12 @@ local function Debug()
     for _, q in ipairs(log) do
         print_(string.format("- %s (id %s) %d objective(s)", tostring(q.title), tostring(q.questId), #q.objs))
         for _, o in ipairs(q.objs) do print_(string.format("    [%s] %s", tostring(o.type), tostring(o.text))) end
+        local rep = WatchedRep()
+        if rep then
+            local n, err, learned = QuestRepReward(q.questId, rep.id, rep.name)
+            print_(string.format("    %s reputation: %d%s%s", rep.name, n, learned and " (learned from a turn-in)" or "",
+                err and (" (Questie's bonus calculation failed: " .. err .. ")") or ""))
+        end
     end
 end
 
@@ -696,5 +801,6 @@ ns.ReadQuestLog, ns.Try, ns.pendingList, ns.pendingTitles, ns.pendingIds = ReadQ
 ns.completedQuests, ns.inProgress, ns.login, ns.dbg, ns.Dbg = completedQuests, inProgress, login, dbg, Dbg
 ns.titleById, ns.CountTurnIn, ns.QuestRewardSeen, ns.TimeLeft, ns.WINDOWS = titleById, CountTurnIn, QuestRewardSeen, TimeLeft, WINDOWS
 ns.CRAFTED, ns.recentChatItem, ns.OnWindowEvent, ns.WindowSource, ns.CreditOther = CRAFTED, recentChatItem, OnWindowEvent, WindowSource, CreditOther
-ns.ArchiveSession, ns.ScanQuests, ns.Debug = ArchiveSession, ScanQuests, Debug
+ns.RepGained = RepGained
+ns.ArchiveSession, ns.ScanQuests, ns.Debug, ns.WatchedRep = ArchiveSession, ScanQuests, Debug, WatchedRep
 ns.SetHandInWaypoint, ns.HasHandInPoint, ns.QuestDestination = SetHandInWaypoint, HasHandInPoint, QuestDestination

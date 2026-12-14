@@ -530,6 +530,7 @@ local function OnChatFaction(msg)
     if lastRepMsg == msg and now - lastRepAt < 1 then return end
     lastRepMsg, lastRepAt = msg, now
     login.rep[name] = (login.rep[name] or 0) + sign * n
+    if sign > 0 and ns.RepGained then pcall(ns.RepGained, name, n) end   -- a turn-in's reward, learned for next time
     pcall(FactionStandings)   -- note its standing now, in case its header is collapsed later
     if ns.db.traceLoot then print_("rep trace: " .. name .. " " .. (sign * n)) end
 end

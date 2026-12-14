@@ -2,6 +2,11 @@
 
 Versions follow [Semantic Versioning](https://semver.org): MAJOR.MINOR.PATCH.
 
+## 0.4.73
+
+- At max level the XP bar follows your watched reputation: quest parts show the reputation each quest gives, coloured by standing. A quest Questie has no reputation data for learns it the first time you turn it in.
+- A quest's main objective mob, listed as a source because of an extra objective, reads "objective" until it's killed.
+
 ## 0.4.72
 
 - A mob added to a quest from its tooltip is only announced when the quest didn't already list it, and the message is shorter: "<mob> added to known mobs for <quest>".

@@ -70,7 +70,7 @@ QuestieLoader={ImportModule=function(self,m)
   return {QueryQuestSingle=function(id,k)
             if k=="requiredSourceItems" then return id==95 and {700} or nil end
             if k=="extraObjectives" then return id==95 and {{nil, "slay", "Slay ghouls", 1, {{"monster", 335}}}} or nil end
-            if id==95 then return {[3]={{701}}} end
+            if id==95 then return {[1]={{336}},[3]={{701}}} end
             if id==50 then return {[3]={{200},{201}}} elseif id==60 then return {[3]={{400}}} end return {[3]={{100}}} end,
           QueryItemSingle=function(id,k)
             if id==400 then return k=="name" and "Thick Leather" or nil end
@@ -80,7 +80,7 @@ QuestieLoader={ImportModule=function(self,m)
             if id==201 then if k=="name" then return "Misty Reed Mahi Mahi" elseif k=="objectDrops" then return {901} end return nil end
             if k=="name" then return "Buzzard Feather" end
             if k=="npcDrops" then return {1} end end,
-          QueryNPCSingle=function(id,k) if id==333 then return "Mirefin Oracle" elseif id==334 then return "Dagun the Ravenous" elseif id==335 then return "Diseased Flayer" elseif id==111 then return "Mob Alpha" elseif id==222 then return "Mob Beta" end return "Some Other Buzzard" end,
+          QueryNPCSingle=function(id,k) if id==333 then return "Mirefin Oracle" elseif id==334 then return "Dagun the Ravenous" elseif id==335 then return "Diseased Flayer" elseif id==336 then return "Darrowshire Spirit" elseif id==111 then return "Mob Alpha" elseif id==222 then return "Mob Beta" end return "Some Other Buzzard" end,
           QueryObjectSingle=function(id,k)
             if k=="spawns" then if id==900 then return {[357]={{60,40}}} elseif id==901 then return {[33]={{20,20}}} end end
             if id==900 and k=="name" then return "Feralas Ahi Fishing Location" end if id==901 and k=="name" then return "Misty Reed Mahi Mahi Fishing Location" end return nil end}
@@ -504,8 +504,18 @@ local mo=sh.mobs["Mirefin Oracle"]
 check("its drop of the summoning item counts", mo and mo.drops==1 and mo.items==1 and sh.latest and sh.latest.item=="Enchanted Sea Kelp")
 sh.knownV=nil; sh.known={["Dagun the Ravenous"]=true}
 ev(f,"QUEST_LOG_UPDATE")
-check("a quest saved before this picks up the new sources", sh.known["Mirefin Oracle"] and sh.knownV==3)
+check("a quest saved before this picks up the new sources", sh.known["Mirefin Oracle"] and sh.knownV==4)
 check("and the mobs Questie names in an extra objective", sh.known["Diseased Flayer"])
+check("a creature only the main objective names is marked objective-only", sh.objectiveOnly and sh.objectiveOnly["Darrowshire Spirit"]
+  and not sh.objectiveOnly["Diseased Flayer"] and not sh.objectiveOnly["Dagun the Ravenous"])
+local goldT = {}
+for i, r in ipairs(ns.ui.rows) do r.cols.gold.SetText = function(_, t) goldT[i] = t end end
+local function goldOf(name) ns.Refresh(); for i, r in ipairs(ns.ui.rows) do if r.srcName == name then return goldT[i] end end end
+check("its row says objective in place of numbers", (goldOf("Darrowshire Spirit") or ""):find("objective", 1, true)
+  and not (goldOf("Diseased Flayer") or "objective"):find("objective", 1, true))
+sh.mobs["Darrowshire Spirit"] = {kills=1, drops=0, items=0, xp=10, copper=0}
+check("and goes back to numbers once it has a kill", not (goldOf("Darrowshire Spirit") or "objective"):find("objective", 1, true))
+sh.mobs["Darrowshire Spirit"] = nil
 
 print("== hovering a quest's part of the XP bar shows that quest, Alt-click focuses it")
 QuestMobTrackerDB.focus=nil
@@ -627,6 +637,41 @@ cx=100+(tq.x0+tq.x1)/2
 pc(bar._s.OnMouseUp, bar, "RightButton")
 check("completed quests open too", selQ==91)
 WOW_PROJECT_CAMELOT=nil; WOW_PROJECT_ID=nil; C_Map=nil; GetQuestUiMapID=nil; InCombatLockdown=nil
+print("== at max level the bar shows the reputation watched as the experience bar")
+local savedRep, savedLvl, savedMaxL, savedQL3, savedDL = C_Reputation, UnitLevel, GetMaxPlayerLevel, QuestieLoader, GameTooltip.AddDoubleLine
+UnitLevel=function() return 60 end; GetMaxPlayerLevel=function() return 60 end
+C_Reputation={GetWatchedFactionData=function() return {name="Argent Dawn", factionID=529, reaction=5,
+  currentReactionThreshold=3000, nextReactionThreshold=9000, currentStanding=3964} end}
+local repBy={[90]={{529,250}}, [91]={{529,75},{70,10}}, [92]={{529,500}}}
+QuestieLoader={ImportModule=function(self,m)
+  if m=="QuestieReputation" then return {GetReputationReward=function(id) return repBy[id] or {} end} end
+  return savedQL3:ImportModule(m) end}
+local curCol; rawget(bar,'cur').SetColorTexture=function(_,r,g,b) curCol={r,g,b} end
+ev(f,"PLAYER_TARGET_CHANGED"); flush(); ev(f,"PLAYER_TARGET_CHANGED")
+segs=rawget(bar,'segs')
+local function segOf(t) for _,g in ipairs(segs) do if g.title==t then return g end end end
+check("completed quests add the reputation they give the faction", ns.pendingXP==325 and segOf("Water Pouch Bounty") and segOf("Water Pouch Bounty").xp==75)
+check("a tracked quest's part is its reputation, one with none has no part", segOf("Thistleshrub Valley") and segOf("Thistleshrub Valley").xp==500 and not segOf("Gadgetzan Water Survey"))
+local bw=segOf("Wastewander Justice").x1-segOf("Wastewander Justice").x0
+check("parts are sized against the standing's range", math.abs(segOf("Wastewander Justice").x0 - bw*964/250)<0.01)
+check("the current part takes the standing's colour", curCol and math.abs(curCol[2]-0.6)<0.01 and curCol[1]<0.1)
+local dl={}; GameTooltip.AddDoubleLine=function(self,a,b) dl[#dl+1]=tostring(a).." | "..tostring(b) end
+local function dlHas(t) for _,l in ipairs(dl) do if l:find(t,1,true) then return true end end end
+cx=100-5; pc(bar._s.OnEnter, bar)
+check("its tooltip shows the faction and standing", dlHas("Argent Dawn") and dlHas("964 / 6000") and dlHas("+325"))
+dl={}; local g=segOf("Thistleshrub Valley"); cx=100+(g.x0+g.x1)/2; pc(bar._s.OnUpdate, bar)
+check("a quest's part shows its reputation reward", dlHas("+500 Argent Dawn"))
+ev(f,"CHAT_MSG_COMBAT_FACTION_CHANGE","Reputation with Argent Dawn increased by 5.")
+ev(f,"CHAT_MSG_SYSTEM","Gadgetzan Water Survey completed.")
+ev(f,"CHAT_MSG_COMBAT_FACTION_CHANGE","Reputation with Argent Dawn increased by 350.")
+check("a turn-in's reputation is learned, not a kill's beside it", QuestMobTrackerDB.repLearned and QuestMobTrackerDB.repLearned[93]
+  and QuestMobTrackerDB.repLearned[93]["Argent Dawn"]==350)
+ev(f,"QUEST_LOG_UPDATE"); flush(); ev(f,"PLAYER_TARGET_CHANGED"); segs=rawget(bar,'segs')
+check("and a quest Questie has no reward for gets its part from it", segOf("Gadgetzan Water Survey") and segOf("Gadgetzan Water Survey").xp==350)
+QuestMobTrackerDB.repLearned=nil
+C_Reputation, UnitLevel, GetMaxPlayerLevel, QuestieLoader, GameTooltip.AddDoubleLine = savedRep, savedLvl, savedMaxL, savedQL3, savedDL
+ev(f,"PLAYER_TARGET_CHANGED"); flush(); ev(f,"PLAYER_TARGET_CHANGED")
+check("below max level it's XP again", ns.barRep==nil and ns.pendingXP==500)
 C_QuestLog.GetLogIndexForQuestID=nil; GetQuestLogQuestText=nil
 C_SuperTrack=nil; IsAltKeyDown=nil; IsShiftKeyDown=realShift
 UISpecialFrames={}; StaticPopupDialogs={}
