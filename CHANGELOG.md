@@ -2,6 +2,10 @@
 
 Versions follow [Semantic Versioning](https://semver.org): MAJOR.MINOR.PATCH.
 
+## 0.4.74
+
+- The settings gear sits beside the close button, and the timer sits beside the gear, so neither overlaps on clients with a larger close button.
+
 ## 0.4.73
 
 - At max level the XP bar follows your watched reputation: quest parts show the reputation each quest gives, coloured by standing. A quest Questie has no reputation data for learns it the first time you turn it in.
