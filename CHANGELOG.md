@@ -2,6 +2,10 @@
 
 Versions follow [Semantic Versioning](https://semver.org): MAJOR.MINOR.PATCH.
 
+## 0.4.75
+
+- Pin quests with the star by the gear or `/qmt pin`. A pinned quest is always tracked, zone tracking and turn-in runs leave it alone, and the pin moves to the next quest of its chain when you pick that up. `/qmt pin list` and `/qmt pin clear` manage them.
+
 ## 0.4.74
 
 - The settings gear sits beside the close button, and the timer sits beside the gear, so neither overlaps on clients with a larger close button.

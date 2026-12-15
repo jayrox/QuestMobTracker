@@ -191,15 +191,52 @@ local function BuildUI()
     ns.ui.title:SetPoint("LEFT", ns.ui.icon, "RIGHT", 8, 0)
     ns.ui.title:SetWidth(W - 150)
     ns.ui.title:SetTextColor(ACCENT[1], ACCENT[2], ACCENT[3])
-    -- close button, then the gear to its left, then the timer to the gear's left
+    -- close button, then the gear to its left, the pin star to its left, then the timer
     ns.ui.close = CreateFrame("Button", nil, ns.ui, "UIPanelCloseButton")
     ns.ui.close:SetPoint("TOPRIGHT", 2, 0)
     ns.ui.close:HookScript("OnClick", function() ns.db.hidden = true end)
     ns.ui.gear = CreateFrame("Button", nil, ns.ui)
     ns.ui.gear:SetSize(16, 16)
     ns.ui.gear:SetPoint("RIGHT", ns.ui.close, "LEFT", -2, 0)
+    ns.ui.pin = CreateFrame("Button", nil, ns.ui)
+    ns.ui.pin:SetSize(16, 16)
+    ns.ui.pin:SetPoint("RIGHT", ns.ui.gear, "LEFT", -4, 0)
+    ns.ui.pin.tex = ns.ui.pin:CreateTexture(nil, "ARTWORK")
+    ns.ui.pin.tex:SetAllPoints()
+    ns.ui.pin.tex:SetTexture("Interface\\TargetingFrame\\UI-RaidTargetingIcon_1")
+    ns.ui.pin:SetScript("OnClick", function()
+        local s = ns.picked
+        if s and s.questId then
+            local on = ns.SetPinned(s.questId, s.title, not ns.Pinned(s.questId))
+            ns.print_((on and "Pinned '" or "Unpinned '") .. s.title .. "'.")
+            ns.ShowPin()
+        end
+    end)
+    ns.ui.pin:SetScript("OnEnter", function(self)
+        local s = ns.picked
+        if not s then return end
+        GameTooltip:SetOwner(self, "ANCHOR_BOTTOM")
+        if ns.Pinned(s.questId) then
+            GameTooltip:AddLine("Pinned")
+            GameTooltip:AddLine("Always tracked, and the pin moves to the next quest of its chain. Click to unpin.", 1, 1, 1, true)
+        else
+            GameTooltip:AddLine("Pin this quest")
+            GameTooltip:AddLine("Keeps it tracked in every zone and through turn-in runs.", 1, 1, 1, true)
+        end
+        GameTooltip:Show()
+    end)
+    ns.ui.pin:SetScript("OnLeave", function() GameTooltip:Hide() end)
+    -- the star: bright when the shown quest is pinned, faint when not, hidden for a party member's quest
+    ns.ShowPin = function()
+        local s = ns.picked
+        if not (s and s.questId and s.active ~= false and not ns.watchMember) then ns.ui.pin:Hide(); return end
+        ns.ui.pin:Show()
+        local on = ns.Pinned(s.questId)
+        ns.ui.pin.tex:SetDesaturated(not on)
+        ns.ui.pin.tex:SetAlpha(on and 1 or 0.35)
+    end
     ns.ui.timer = Text(ns.ui, "GameFontHighlight", "RIGHT")
-    ns.ui.timer:SetPoint("RIGHT", ns.ui.gear, "LEFT", -10, 0)
+    ns.ui.timer:SetPoint("RIGHT", ns.ui.pin, "LEFT", -8, 0)
     ns.ui.idle = Text(ns.ui, "GameFontNormalSmall", "RIGHT")
     ns.ui.idle:SetPoint("TOPRIGHT", ns.ui.timer, "BOTTOMRIGHT", 0, -3)
     ns.ui.idle:SetTextColor(0.5, 0.52, 0.58)

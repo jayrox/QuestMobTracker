@@ -127,6 +127,79 @@ local function QuestieList(questId)
     return true
 end
 
+-- Pinned quests (the star by the gear, /qmt pin): always tracked, and never untracked by zone tracking, making room
+-- or turn-in runs. ns.db.pinned: questId -> title. A pinned quest that left the log stays pinned until the next quest
+-- of its chain is picked up (Questie's data says which), and the pin moves to that one.
+local function Pinned(id) return id and ns.db and ns.db.pinned and ns.db.pinned[id] and true or false end
+local function TrackPinned()
+    if not (ns.db and ns.db.pinned and next(ns.db.pinned)) then return end
+    if not (C_QuestLog and C_QuestLog.AddQuestWatch and C_QuestLog.GetQuestWatchType) then return end
+    local listed = false
+    for _, q in ipairs(ReadQuestLog()) do
+        if Pinned(q.questId) and not Shown(q.questId) then
+            pcall(C_QuestLog.AddQuestWatch, q.questId)
+            if not Watched(q.questId) and QuestieList(q.questId) then listed = true end
+        end
+    end
+    if listed then UpdateQuestieTracker() end
+end
+-- the quests that follow a quest in Questie's data: its nextQuestInChain, and quests naming it as a prerequisite
+local function FollowsPin(newId, pinId)
+    local ok, r = pcall(function()
+        local DB = QuestieLoader:ImportModule("QuestieDB")
+        if DB.QueryQuestSingle(pinId, "nextQuestInChain") == newId then return true end
+        for _, key in ipairs({ "preQuestSingle", "preQuestGroup" }) do
+            for _, pre in ipairs(DB.QueryQuestSingle(newId, key) or {}) do
+                if pre == pinId then return true end
+            end
+        end
+    end)
+    return ok and r or false
+end
+-- called after each quest log scan: move pins along their chains
+local pinSeen = {}   -- questIds in the log at the last scan
+local function PinScan(log)
+    local pins = ns.db and ns.db.pinned
+    if not pins or not next(pins) then wipe(pinSeen); for _, q in ipairs(log) do if q.questId then pinSeen[q.questId] = true end end; return end
+    if #log == 0 then return end   -- the log can read empty while loading
+    local now, gone = {}, {}
+    for _, q in ipairs(log) do
+        if q.questId then
+            now[q.questId] = true
+            if pins[q.questId] then pins[q.questId] = q.title end   -- keep the title current
+        end
+    end
+    for id in pairs(pins) do if not now[id] then gone[#gone + 1] = id end end
+    local moved = false
+    if #gone > 0 then
+        for _, q in ipairs(log) do
+            if q.questId and not pinSeen[q.questId] and not pins[q.questId] then
+                for _, id in ipairs(gone) do
+                    if pins[id] and FollowsPin(q.questId, id) then
+                        pins[id] = nil
+                        pins[q.questId] = q.title
+                        moved = true
+                        Notice("Pinned '" .. q.title .. "', next in the chain.")
+                    end
+                end
+            end
+        end
+    end
+    pinSeen = now
+    if moved then pcall(TrackPinned) end
+end
+-- pin or unpin; questId and title of a quest in the log. Returns whether it's pinned now.
+local function SetPinned(questId, title, on)
+    if not questId then return false end
+    ns.db.pinned = ns.db.pinned or {}
+    ns.db.pinned[questId] = on and (title or true) or nil
+    if on then
+        if ns.db.autoTracked then ns.db.autoTracked[questId] = nil end   -- yours now, not zone tracking's
+        pcall(TrackPinned)
+    end
+    return on and true or false
+end
+
 -- "Track every quest in the zone": works with or without Questie. Every quest of the zone you're in gets a watch
 -- (plus, with Questie, quests from other zones with work there). Quests it tracked are untracked again once you're
 -- in a zone they don't belong to; quests you tracked yourself are left alone unless the game's limit on tracked
@@ -151,7 +224,7 @@ local function TrackZoneQuests()
     for id in pairs(auto) do
         if not inLog[id] or not Watched(id) then
             auto[id] = nil   -- handed in, abandoned, or untracked by you
-        elseif not here[id] and id ~= focused then   -- the focused quest stays tracked on the way to its zone
+        elseif not here[id] and id ~= focused and not Pinned(id) then   -- the focused quest stays tracked on the way to its zone
             if C_QuestLog.RemoveQuestWatch then pcall(C_QuestLog.RemoveQuestWatch, id) end
             auto[id] = nil
         end
@@ -162,13 +235,14 @@ local function TrackZoneQuests()
         zt.stripped = zone
         local n = 0
         for _, q in ipairs(log) do
-            if q.questId and not here[q.questId] and q.questId ~= focused and Shown(q.questId) then
+            if q.questId and not here[q.questId] and q.questId ~= focused and not Pinned(q.questId) and Shown(q.questId) then
                 Unshow(q.questId)
                 if not Shown(q.questId) then auto[q.questId] = nil; n = n + 1 end
             end
         end
         if n > 0 then Notice(string.format("Untracked %d quest%s from other zones.", n, n == 1 and "" or "s")) end
     end
+    TrackPinned()   -- before this zone's quests, so they can't fill the list first
     local Count = C_QuestLog.GetNumQuestWatches
     local function Full()
         local max = type(MAX_WATCHABLE_QUESTS) == "number" and MAX_WATCHABLE_QUESTS or zt.watchCap
@@ -201,7 +275,9 @@ local function TrackZoneQuests()
     -- The focused quest is never untracked.
     local others = {}
     for _, q in ipairs(log) do
-        if q.questId and not here[q.questId] and q.questId ~= focused and Watched(q.questId) then others[#others + 1] = q end
+        if q.questId and not here[q.questId] and q.questId ~= focused and not Pinned(q.questId) and Watched(q.questId) then
+            others[#others + 1] = q
+        end
     end
     table.sort(others, function(a, b)
         if (a.level or 0) ~= (b.level or 0) then return (a.level or 0) < (b.level or 0) end
@@ -290,13 +366,15 @@ end
 local function UpdateZone()
     if ns.db.turnInRun then pcall(zt.RunUpdate); return end   -- zone tracking waits until the run is over
     pcall(TrackZoneQuests)
+    pcall(TrackPinned)
     pcall(UpdateZonePause)
 end
 
 -- quest log updates come in bursts: look at the zone once they settle
 local zoneUpdateDue
 local function UpdateZoneSoon()
-    if zoneUpdateDue or not (QuestieZoneOnly() or ns.db.trackZoneQuests or ns.db.turnInRun) then return end
+    if zoneUpdateDue or not (QuestieZoneOnly() or ns.db.trackZoneQuests or ns.db.turnInRun
+        or (ns.db.pinned and next(ns.db.pinned))) then return end
     zoneUpdateDue = true
     C_Timer.After(1, function() zoneUpdateDue = nil; UpdateZone() end)
 end
@@ -354,12 +432,14 @@ function zt.RunUpdate(starting)
     local focus = SuperTrackedId()   -- the quest focused in the game's tracker stays tracked, and is tracked if it isn't
     local listed = false   -- quests listed in Questie's tracker directly: it needs an update
     for _, q in ipairs(log) do
-        if q.questId and q.questId == focus and not q.complete and not Shown(focus) then
-            pcall(W.AddQuestWatch, focus)
-            if not Watched(focus) and QuestieList(focus) then listed = true end
+        -- the focused quest and pinned ones stay tracked through the run, and are tracked if they aren't
+        if q.questId and (q.questId == focus or Pinned(q.questId)) and not q.complete and not Shown(q.questId) then
+            pcall(W.AddQuestWatch, q.questId)
+            if not Watched(q.questId) and QuestieList(q.questId) then listed = true end
         end
         -- Shown, not just watched: Questie's tracker lists quests the game doesn't watch (see QuestieLists)
-        if (starting or not ns.db.runLetTrack) and q.questId and q.questId ~= focus and not q.complete and Shown(q.questId) then
+        if (starting or not ns.db.runLetTrack) and q.questId and q.questId ~= focus and not Pinned(q.questId)
+            and not q.complete and Shown(q.questId) then
             Unshow(q.questId)
             if not had[q.questId] then had[q.questId] = true; run.tracked[#run.tracked + 1] = q.questId end
         end
@@ -401,7 +481,7 @@ function zt.StartRun()
     for _, q in ipairs(ReadQuestLog()) do
         if q.questId then
             if q.complete then any = true
-            elseif Shown(q.questId) and q.questId ~= focus then tracked[#tracked + 1] = q.questId end
+            elseif Shown(q.questId) and q.questId ~= focus and not Pinned(q.questId) then tracked[#tracked + 1] = q.questId end
         end
     end
     if not any then print_("No completed quests in your log to hand in."); return end
@@ -428,7 +508,7 @@ function zt.EndRun(msg)
     for _, q in ipairs(ReadQuestLog()) do if q.questId then inLog[q.questId] = true end end
     -- back to how it was: the run's quests untracked, yours tracked again
     for id in pairs(run.added or {}) do
-        if inLog[id] and Shown(id) then Unshow(id) end
+        if inLog[id] and Shown(id) and not Pinned(id) then Unshow(id) end
     end
     local full = false
     for _, id in ipairs(run.tracked or {}) do
@@ -452,4 +532,5 @@ end
 
 -- for the addon's other files
 ns.SuperTrackedId, ns.QuestieProfile, ns.QuestieZoneOnly, ns.zt, ns.ZoneDebug = SuperTrackedId, QuestieProfile, QuestieZoneOnly, zt, ZoneDebug
+ns.Pinned, ns.SetPinned, ns.PinScan, ns.TrackPinned = Pinned, SetPinned, PinScan, TrackPinned
 ns.PauseInEmptyZones, ns.UpdateZone, ns.UpdateZoneSoon, ns.SetQuestieZoneOnly = PauseInEmptyZones, UpdateZone, UpdateZoneSoon, SetQuestieZoneOnly

@@ -770,6 +770,7 @@ local function ScanQuests()
             ArchiveSession(title, s)
         end
     end
+    if ns.PinScan then pcall(ns.PinScan, log) end   -- Zones.lua: pins move along their quest chains
 end
 
 local function Debug()

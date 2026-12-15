@@ -649,6 +649,7 @@ ns.Refresh = function()
     local list = ActiveSessions()
     local s = PickQuest(list)
     ns.picked = s
+    if ns.ShowPin then pcall(ns.ShowPin) end
 
     local rowsShown = 0
     local barColor = (s and s.complete) and PROGRESS_STOPS[4] or ACCENT   -- green once the quest is complete

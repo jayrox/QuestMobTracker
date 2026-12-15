@@ -296,6 +296,37 @@ SlashCmdList["QMT"] = function(input)
         print_(ns.partyDemo and "Party preview on: four made-up party members on the shown quest (a mage partway, a paladin done, a priest who turned it in, a rogue still on the quest before it). /qmt partytest again to stop."
             or "Party preview off.")
         ns.Refresh()
+    elseif cmd == "pin" then
+        local arg = (input or ""):match("^%S+%s+(.+)$")
+        ns.db.pinned = ns.db.pinned or {}
+        if arg == "list" then
+            local inLog = {}
+            for _, q in ipairs(ns.ReadQuestLog()) do if q.questId then inLog[q.questId] = true end end
+            if not next(ns.db.pinned) then print_("No pinned quests. Click the star by the gear, or /qmt pin <quest>.") end
+            for id, title in pairs(ns.db.pinned) do
+                print_("  " .. tostring(title) .. (inLog[id] and "" or " (left your log: waiting for the next quest of its chain)"))
+            end
+        elseif arg == "clear" then
+            wipe(ns.db.pinned)
+            print_("Unpinned every quest.")
+        else
+            local s
+            if arg then
+                local lower = arg:lower()
+                for _, q in ipairs(ns.ReadQuestLog()) do
+                    if q.questId and q.title:lower():find(lower, 1, true) then s = { questId = q.questId, title = q.title }; break end
+                end
+                if not s then print_("No quest in your log matches '" .. arg .. "'.") end
+            else
+                s = ns.picked
+                if not (s and s.questId) then print_("No quest shown to pin. /qmt pin <quest> names one.") end
+            end
+            if s and s.questId then
+                local on = ns.SetPinned(s.questId, s.title, not ns.Pinned(s.questId))
+                print_((on and "Pinned '" or "Unpinned '") .. s.title .. "'.")
+            end
+        end
+        if ns.ShowPin then pcall(ns.ShowPin) end
     elseif cmd == "turnins" or cmd == "turnin" then
         if ns.db.turnInRun then zt.EndRun("Turn-in run stopped.") else zt.StartRun() end
     elseif cmd == "kills" then
@@ -344,7 +375,7 @@ SlashCmdList["QMT"] = function(input)
             print_(string.format("%s: %s, %d kills, %d xp, %s", s.title, FormatTime(s.elapsed), k, x, Money(c)))
         end
     else
-        print_("/qmt show | hide | config | focus [quest] | turnins | scale <n> | alpha <n> | reset | history | kills | debug | trace | party | partytest")
+        print_("/qmt show | hide | config | focus [quest] | pin [quest | list | clear] | turnins | scale <n> | alpha <n> | reset | history | kills | debug | trace | party | partytest")
     end
     ns.Refresh()
 end

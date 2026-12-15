@@ -432,6 +432,45 @@ C_QuestLog.IsComplete=function() return false end; C_QuestLog.GetNumQuestWatches
 C_QuestLog.AddQuestWatch=function(id) watched[id]=true end
 watched[73]=nil; watched[74]=nil
 GetRealZoneText=function() return "Badlands" end; ev(f,"ZONE_CHANGED_NEW_AREA")
+print("== pinned quests")
+SlashCmdList.QMT("pin Woodpaw")
+check("/qmt pin <quest> pins it and tracks it in another zone", QuestMobTrackerDB.pinned[70] == "Woodpaw" and watched[70]
+  and sawLine("Pinned 'Woodpaw'."))
+GetRealZoneText=function() return "Feralas" end; ev(f,"ZONE_CHANGED_NEW_AREA")
+GetRealZoneText=function() return "Badlands" end; ev(f,"ZONE_CHANGED_NEW_AREA")
+check("leaving its zone doesn't untrack it", watched[70] and not watched[73])
+QuestMobTrackerDB.untrackOtherZones=true
+GetRealZoneText=function() return "Feralas" end; ev(f,"ZONE_CHANGED_NEW_AREA")
+GetRealZoneText=function() return "Badlands" end; ev(f,"ZONE_CHANGED_NEW_AREA")
+check("nor does 'Untrack quests from other zones'", watched[70])
+QuestMobTrackerDB.untrackOtherZones=nil
+watched[70]=nil; ev(f,"QUEST_LOG_UPDATE"); flush()
+check("untracked some other way, it's tracked again", watched[70])
+C_QuestLog.IsComplete=function(id) return id==72 end
+SlashCmdList.QMT("turnins")
+check("a turn-in run leaves it tracked", QuestMobTrackerDB.turnInRun and watched[70] and watched[72])
+SlashCmdList.QMT("turnins")
+check("and doesn't untrack it at the end", watched[70])
+C_QuestLog.IsComplete=function() return false end
+-- turned in: the pin waits for the next quest of the chain, which Questie's data names
+local pinLoader = QuestieLoader
+QuestieLoader = {ImportModule=function(self, m)
+  if m=="QuestieDB" then return {QueryQuestSingle=function(id, k) if id==76 and k=="preQuestSingle" then return {70} end end} end
+  return pinLoader:ImportModule(m) end}
+local woodpaw = table.remove(entries, 2); watched[70]=nil
+ev(f,"QUEST_LOG_UPDATE"); flush()
+SlashCmdList.QMT("pin list")
+check("once it leaves the log it waits for the next quest", QuestMobTrackerDB.pinned[70] and sawLine("Woodpaw (left your log: waiting"))
+table.insert(entries, 2, {title="Woodpaw Den", questID=76})
+ev(f,"QUEST_LOG_UPDATE"); flush()
+check("the next quest of the chain gets the pin and is tracked", QuestMobTrackerDB.pinned[76] and not QuestMobTrackerDB.pinned[70]
+  and watched[76] and sawLine("Pinned 'Woodpaw Den', next in the chain."))
+SlashCmdList.QMT("pin Woodpaw Den")
+check("/qmt pin again unpins it", not QuestMobTrackerDB.pinned[76] and sawLine("Unpinned 'Woodpaw Den'."))
+SlashCmdList.QMT("pin Woodpaw"); SlashCmdList.QMT("pin clear")
+check("/qmt pin clear unpins every quest", next(QuestMobTrackerDB.pinned) == nil)
+entries[2] = woodpaw; QuestieLoader = pinLoader; watched[76]=nil; watched[70]=nil
+GetRealZoneText=function() return "Badlands" end; ev(f,"ZONE_CHANGED_NEW_AREA")
 print("== tracking the zone's quests without Questie")
 local savedQuestie, savedLoader = Questie, QuestieLoader
 Questie, QuestieLoader = nil, nil
@@ -871,6 +910,18 @@ check("solo: no party row", #pf.members == 0)
 check("and watching a member stops once they leave", ns.watchMember == nil)
 UnitExists, QuestieLoader, UnitName = savedUE, savedL2, savedUN
 GetNumGroupMembers, GetUnitName, UnitClass, RAID_CLASS_COLORS = nil, nil, nil, nil
+print("== the star by the gear pins the shown quest")
+ns.Refresh()
+local shownQ = ns.picked
+if shownQ and shownQ.questId then
+  local star = ns.ui.pin
+  star._s.OnClick(star)
+  check("clicking the star pins the shown quest", ns.Pinned(shownQ.questId) and sawLine("Pinned '" .. shownQ.title .. "'."))
+  star._s.OnClick(star)
+  check("and again unpins it", not ns.Pinned(shownQ.questId))
+else
+  check("a quest is shown for the star", false)
+end
 if #failures > 0 then error(#failures .. " check(s) failed") end
 realprint("all checks passed")
 ''')
