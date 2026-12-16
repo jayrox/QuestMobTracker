@@ -193,6 +193,47 @@ count()
 local inHistory = false
 for _, h in ipairs(QuestMobTrackerDB.history) do if h.title == "Abandoned" then inHistory = true end end
 check("a quest that left the log moves to history", inHistory and QuestMobTrackerDB.quests.Abandoned == nil)
+print("== an abandoned quest picked up again carries on with its session")
+local hist = QuestMobTrackerDB.history
+local function histFind(title) for i = #hist, 1, -1 do if hist[i].title == title then return hist[i] end end end
+local ab = histFind("Abandoned")
+ab.mobs = {Wolf={kills=3,xp=0,copper=0,drops=1,items=1}}; ab.members = {Wolf=true}; ab.elapsed = 100
+check("a turned-in quest's session is marked", histFind("Msg") and histFind("Msg").turnedIn and not ab.turnedIn)
+table.insert(qlog, {title="Abandoned", id=2}); table.insert(qlog, {title="Msg", id=5})
+ev(f,"QUEST_LOG_UPDATE")
+local abNow = QuestMobTrackerDB.quests.Abandoned
+check("the abandoned quest's old session comes back", abNow == ab and abNow.active and abNow.mobs.Wolf.kills == 3
+  and abNow.elapsed >= 100 and histFind("Abandoned") == nil and sawLine("Picked up 'Abandoned' again: carrying on from"))
+check("a quest turned in before starts afresh", QuestMobTrackerDB.quests.Msg ~= histFind("Msg")
+  and not QuestMobTrackerDB.quests.Msg.turnedIn and QuestMobTrackerDB.quests.Msg.elapsed == 0)
+-- picked up again before this was in: the new session, with nothing counted yet, gives way to the old one
+local lg = {title="Legacy", active=false, elapsed=50, idle=0, mobs={Bear={kills=2,xp=0,copper=0,drops=0,items=0}}, members={Bear=true},
+  objectives={}, dropGUIDs={}, totalXP=0, totalCopper=0}
+hist[#hist + 1] = lg
+local fresh = {title="Legacy", active=true, elapsed=30, idle=5, mobs={}, members={}, objectives={}, dropGUIDs={}, totalXP=0, totalCopper=0}
+QuestMobTrackerDB.quests.Legacy = fresh
+table.insert(qlog, {title="Legacy", id=21}); ev(f,"QUEST_LOG_UPDATE")
+check("a session started before resuming existed gives way to the abandoned one",
+  QuestMobTrackerDB.quests.Legacy == lg and lg.elapsed >= 80 and lg.mobs.Bear.kills == 2 and histFind("Legacy") == nil)
+check("the message says how to start over", sawLine("/qmt fresh to start over."))
+ns.picked = abNow; SlashCmdList.QMT("fresh")
+local abFresh = QuestMobTrackerDB.quests.Abandoned
+check("/qmt fresh starts the shown quest from zero", abFresh ~= ab and abFresh.elapsed == 0 and next(abFresh.mobs) == nil
+  and histFind("Abandoned") == ab and sawLine("'Abandoned' starts over from zero."))
+ev(f,"QUEST_LOG_UPDATE")
+check("and the old session doesn't come back on the next scan", QuestMobTrackerDB.quests.Abandoned == abFresh)
+-- with "Resume abandoned quests" off, picking a quest up again starts fresh
+QuestMobTrackerDB.resumeAbandoned = false
+for i, q in ipairs(qlog) do if q.title == "Legacy" then table.remove(qlog, i) break end end
+ev(f,"QUEST_LOG_UPDATE")
+table.insert(qlog, {title="Legacy", id=21}); ev(f,"QUEST_LOG_UPDATE")
+check("with the setting off, an abandoned quest starts fresh", QuestMobTrackerDB.quests.Legacy ~= lg
+  and QuestMobTrackerDB.quests.Legacy.elapsed == 0)
+QuestMobTrackerDB.resumeAbandoned = nil
+for _, t in ipairs({"Abandoned", "Msg", "Legacy"}) do
+  for i, q in ipairs(qlog) do if q.title == t then table.remove(qlog, i) break end end
+end
+ev(f,"QUEST_LOG_UPDATE"); t0=t0+20
 
 print("== fishing: the catch goes to the quest's fishing location, not the bobber")
 qlog={{title="Nat Pagle",id=50}}
@@ -698,6 +739,7 @@ local dl={}; GameTooltip.AddDoubleLine=function(self,a,b) dl[#dl+1]=tostring(a).
 local function dlHas(t) for _,l in ipairs(dl) do if l:find(t,1,true) then return true end end end
 cx=100-5; pc(bar._s.OnEnter, bar)
 check("its tooltip shows the faction and standing", dlHas("Argent Dawn") and dlHas("964 / 6000") and dlHas("+325"))
+check("with no XP to earn it leaves out XP earned, keeping gold", not dlHas("XP earned") and dlHas("Gold earned"))
 dl={}; local g=segOf("Thistleshrub Valley"); cx=100+(g.x0+g.x1)/2; pc(bar._s.OnUpdate, bar)
 check("a quest's part shows its reputation reward", dlHas("+500 Argent Dawn"))
 ev(f,"CHAT_MSG_COMBAT_FACTION_CHANGE","Reputation with Argent Dawn increased by 5.")
@@ -707,6 +749,42 @@ check("a turn-in's reputation is learned, not a kill's beside it", QuestMobTrack
   and QuestMobTrackerDB.repLearned[93]["Argent Dawn"]==350)
 ev(f,"QUEST_LOG_UPDATE"); flush(); ev(f,"PLAYER_TARGET_CHANGED"); segs=rawget(bar,'segs')
 check("and a quest Questie has no reward for gets its part from it", segOf("Gadgetzan Water Survey") and segOf("Gadgetzan Water Survey").xp==350)
+print("== at max level the XP tile and column show reputation")
+t0=t0+10
+ns.Refresh()
+local repMob = ns.ui.rows[1].srcName
+local xpCol, t3 = {}, ns.ui.tiles[3]
+local savedColSet, savedLblSet, savedValSet = ns.ui.rows[1].cols.xp.SetText, t3.label.SetText, t3.value.SetText
+ns.ui.rows[1].cols.xp.SetText=function(_, v) xpCol.row=tostring(v) end
+t3.label.SetText=function(_, v) xpCol.label=v end; t3.value.SetText=function(_, v) xpCol.value=tostring(v) end
+ev(f,"CHAT_MSG_COMBAT_XP_GAIN", repMob .. " dies, you gain 0 experience.")
+ev(f,"CHAT_MSG_COMBAT_FACTION_CHANGE","Reputation with Argent Dawn increased by 5.")
+t0=t0+10
+ev(f,"CHAT_MSG_COMBAT_FACTION_CHANGE","Reputation with Argent Dawn increased by 7.")   -- long after the kill: no mob's
+ns.Refresh()
+check("a kill's reputation goes to that mob's row", repMob and xpCol.row == "5")
+check("and the tile is labelled Rep and adds it up", xpCol.label == "Rep" and xpCol.value == "5")
+print("== at max level with no faction on the bar")
+t0=t0+10
+ev(f,"CHAT_MSG_COMBAT_XP_GAIN", repMob .. " dies, you gain 0 experience.")
+ev(f,"CHAT_MSG_COMBAT_FACTION_CHANGE","Reputation with Thorium Brotherhood increased by 3.")
+local watchedData = C_Reputation.GetWatchedFactionData
+C_Reputation.GetWatchedFactionData=function() return nil end
+ev(f,"QUEST_LOG_UPDATE"); flush(); ns.Refresh()
+local subT; local savedSub = t3.sub.SetText; t3.sub.SetText=function(_, v) subT=v end
+ns.Refresh()
+check("the tile and column show the faction with the most, not a total", ns.barRep == nil and xpCol.label == "Rep"
+  and xpCol.value == "5" and xpCol.row == "5" and subT == "Argent Dawn")
+t3.sub.SetText = savedSub
+local tl={}; local savedAL = GameTooltip.AddLine
+GameTooltip.AddLine=function(self,a) tl[#tl+1]=tostring(a) end
+dl={}; pc(t3._s.OnEnter, t3)
+check("the tile's tooltip lists each faction", dlHas("Argent Dawn | +5") and dlHas("Thorium Brotherhood | +3"))
+dl={}; tl={}; ns.Refresh(); cx=100-5; pc(bar._s.OnEnter, bar)
+local hint=false; for _,l in ipairs(tl) do if l:find("Show as Experience Bar",1,true) then hint=true end end
+check("the bar's tooltip says how to put a faction on it", hint and not dlHas("XP earned") and dlHas("Gold earned"))
+GameTooltip.AddLine = savedAL; C_Reputation.GetWatchedFactionData = watchedData
+ns.ui.rows[1].cols.xp.SetText, t3.label.SetText, t3.value.SetText = savedColSet, savedLblSet, savedValSet
 QuestMobTrackerDB.repLearned=nil
 C_Reputation, UnitLevel, GetMaxPlayerLevel, QuestieLoader, GameTooltip.AddDoubleLine = savedRep, savedLvl, savedMaxL, savedQL3, savedDL
 ev(f,"PLAYER_TARGET_CHANGED"); flush(); ev(f,"PLAYER_TARGET_CHANGED")

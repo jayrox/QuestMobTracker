@@ -531,6 +531,19 @@ local function OnChatFaction(msg)
     lastRepMsg, lastRepAt = msg, now
     login.rep[name] = (login.rep[name] or 0) + sign * n
     if sign > 0 and ns.RepGained then pcall(ns.RepGained, name, n) end   -- a turn-in's reward, learned for next time
+    -- a kill a moment ago (and no turn-in): the reputation is that mob's, like its XP
+    if sign > 0 and not (ns.TurnInNear and ns.TurnInNear()) then
+        local mob, at = nil, now - 2
+        for k, t in pairs(lastKillAt) do if t > at then mob, at = k, t end end
+        for k, t in pairs(xpCounted) do if t > at then mob, at = k, t end end
+        if mob then
+            for _, s in ipairs(ActiveSessions()) do
+                local m = Stat(s, mob)
+                m.rep = m.rep or {}
+                m.rep[name] = (m.rep[name] or 0) + n
+            end
+        end
+    end
     pcall(FactionStandings)   -- note its standing now, in case its header is collapsed later
     if ns.db.traceLoot then print_("rep trace: " .. name .. " " .. (sign * n)) end
 end

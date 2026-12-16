@@ -22,7 +22,7 @@ local config
 ns.OpenConfig = function()
     if config then config:SetShown(not config:IsShown()); return end
     config = CreateFrame("Frame", "QMTConfig", UIParent, BackdropTemplateMixin and "BackdropTemplate" or nil)
-    config:SetSize(300, 430)
+    config:SetSize(300, 458)
     config:SetPoint("CENTER")
     config:SetFrameStrata("DIALOG")
     config:SetMovable(true); config:EnableMouse(true); config:SetClampedToScreen(true)
@@ -147,6 +147,12 @@ ns.OpenConfig = function()
         "During a turn-in run, the game and Questie track a quest again when you accept it or make progress on it. "
         .. "With this on, those are untracked again so the tracker lists only hand-ins, including any quest in "
         .. "progress you track by hand. Either way, the quests you had tracked come back when the run ends.", true)
+    local resumeCb = Check("Resume", "Resume abandoned quests", -364,
+        function() return ns.db.resumeAbandoned ~= false end,
+        function(v) ns.db.resumeAbandoned = (not v) and false or nil end)
+    Tip(resumeCb, "Resume abandoned quests",
+        "A quest you abandon and pick up again carries on with its time, kills and drops so far. A quest you turned "
+        .. "in starts fresh. /qmt fresh starts the shown quest over.", true)
     zoneCb:SetScript("OnShow", UpdateQuestieChecks)   -- Questie's setting may have changed in its own options
     UpdateQuestieChecks()
 
@@ -296,6 +302,14 @@ SlashCmdList["QMT"] = function(input)
         print_(ns.partyDemo and "Party preview on: four made-up party members on the shown quest (a mage partway, a paladin done, a priest who turned it in, a rogue still on the quest before it). /qmt partytest again to stop."
             or "Party preview off.")
         ns.Refresh()
+    elseif cmd == "fresh" then
+        local s = ns.picked
+        if s and ns.StartFresh(s) then
+            print_("'" .. s.title .. "' starts over from zero. The time and counts so far are in /qmt history.")
+            ns.Refresh()
+        else
+            print_("No quest of yours shown to start over.")
+        end
     elseif cmd == "pin" then
         local arg = (input or ""):match("^%S+%s+(.+)$")
         ns.db.pinned = ns.db.pinned or {}
@@ -375,7 +389,7 @@ SlashCmdList["QMT"] = function(input)
             print_(string.format("%s: %s, %d kills, %d xp, %s", s.title, FormatTime(s.elapsed), k, x, Money(c)))
         end
     else
-        print_("/qmt show | hide | config | focus [quest] | pin [quest | list | clear] | turnins | scale <n> | alpha <n> | reset | history | kills | debug | trace | party | partytest")
+        print_("/qmt show | hide | config | focus [quest] | pin [quest | list | clear] | fresh | turnins | scale <n> | alpha <n> | reset | history | kills | debug | trace | party | partytest")
     end
     ns.Refresh()
 end

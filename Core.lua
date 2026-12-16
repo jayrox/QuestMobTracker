@@ -134,6 +134,7 @@ local function Adopt(s, name)
     p[name] = nil
     local m = Mob(s, name)
     for _, k in ipairs({ "kills", "xp", "copper", "drops", "items" }) do m[k] = m[k] + held[k] end
+    for f, n in pairs(held.rep or {}) do m.rep = m.rep or {}; m.rep[f] = (m.rep[f] or 0) + n end
 end
 
 -- Key shared by an item and the quest item made from it: "Untested Basilisk Sample" and "Acceptable Basilisk Sample"

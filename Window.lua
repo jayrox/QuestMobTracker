@@ -669,12 +669,31 @@ ns.Refresh = function()
         local hasItem = false
         for _, o in ipairs(s.objectives) do if o.type == "item" then hasItem = true end end
 
+        -- at max level the XP tile and column show reputation with the watched faction instead
+        -- with no faction on the bar, still max level: the faction this quest's mobs gave the most reputation.
+        -- Factions are never added together.
+        local repF = ns.barRep and ns.barRep.name
+        local allRep = not repF and ns.AtMaxLevel and ns.AtMaxLevel() or false
+        local repBy = {}   -- faction -> reputation from this quest's mobs, for the tile's tooltip
+        for _, name in ipairs(names) do
+            local m = s.mobs[name]
+            for f, v in pairs(m and m.rep or {}) do repBy[f] = (repBy[f] or 0) + v end
+        end
+        if allRep then
+            for f, v in pairs(repBy) do
+                if not repF or v > repBy[repF] or (v == repBy[repF] and f < repF) then repF = f end
+            end
+        end
+        local function Gain(m)
+            if repF then return m.rep and m.rep[repF] or 0 end
+            return allRep and 0 or m.xp
+        end
         local kills, drops, items, xp, copper = 0, 0, 0, 0, 0
         for _, name in ipairs(names) do
             local m = s.mobs[name]
             if m then
                 kills = kills + m.kills; drops = drops + m.drops; items = items + m.items
-                xp = xp + m.xp; copper = copper + m.copper
+                xp = xp + Gain(m); copper = copper + m.copper
             end
         end
         local hours = math.max(s.elapsed, 60) / 3600
@@ -695,9 +714,13 @@ ns.Refresh = function()
         T[2].qmtTracked, T[2].qmtLog = items, logItems
         T[2].value:SetText(hasItem and math.max(items, logItems) or drops)
         T[2].sub:SetText(hasItem and (kills > 0 and string.format("%.0f%% rate", drops / kills * 100) or "items") or "drops")
+        local repLabel = (repF or allRep) and "Rep" or "XP"
+        T[3].label:SetText(repLabel); ns.ui.headRow.cols.xp:SetText(repLabel)
         T[3].value:SetText(xp)
-        T[3].sub:SetText(string.format("%d / hr", xp / hours))
-        T[3].qmtXP, T[3].qmtPerHr = xp, xp / hours
+        -- no faction on the bar: the sub line names the faction shown
+        T[3].sub:SetText((allRep and repF) and repF or string.format("%d / hr", xp / hours))
+        T[3].qmtXP, T[3].qmtPerHr, T[3].qmtRep = xp, xp / hours, ns.barRep
+        T[3].qmtRepBy = allRep and repBy or nil
         T[4].value:SetText(ShortMoney(copper))
         T[4].sub:SetText(ShortMoney(copper / hours) .. " /hr")
         T[4].qmtCopper, T[4].qmtPerHr = copper, copper / hours
@@ -742,7 +765,7 @@ ns.Refresh = function()
                 else
                     r.cols.kills:SetText(((isObj or other) and m.kills == 0) and "-" or m.kills)   -- objects: fishing catches
                     r.cols.drops:SetText(hasItem and m.items or "-")
-                    r.cols.xp:SetText(m.xp)
+                    r.cols.xp:SetText(Gain(m))
                     r.cols.gold:SetText(ShortMoney(m.copper))
                 end
                 local dim = (m.kills == 0 and m.items == 0)

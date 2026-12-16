@@ -386,12 +386,15 @@ local function QuestRewardMoney(questId) return CachedReward("money", questId, F
 
 -- At max level, with a faction shown as the experience bar, the level bar tracks that reputation in place of XP:
 -- { name =, id =, standing =, min =, max =, value = }, or nil.
-local function WatchedRep()
+local function AtMaxLevel()
     local lvl, cap = UnitLevel("player"), GetMaxPlayerLevel and GetMaxPlayerLevel()
-    local atMax = (IsPlayerAtEffectiveMaxLevel and IsPlayerAtEffectiveMaxLevel())
+    return (IsPlayerAtEffectiveMaxLevel and IsPlayerAtEffectiveMaxLevel())
         or (type(lvl) == "number" and type(cap) == "number" and cap > 0 and lvl >= cap)
         or (not cap and UnitXPMax and (UnitXPMax("player") or 0) <= 0)   -- no XP left to earn
-    if not atMax then return nil end
+        or false
+end
+local function WatchedRep()
+    if not AtMaxLevel() then return nil end
     if C_Reputation and C_Reputation.GetWatchedFactionData then
         local d = C_Reputation.GetWatchedFactionData()
         if type(d) == "table" and type(d.name) == "string" and d.name ~= "" and d.factionID and d.factionID > 0 then
@@ -493,6 +496,15 @@ local function CountTurnIn(title, via)
     end
     turns.at[title] = now
     lastTurnInAt = now
+    -- marked, so picking the quest up again (a repeatable) starts afresh instead of resuming this session
+    local done = ns.db and ns.db.quests and ns.db.quests[title]
+    if done then
+        done.turnedIn = true
+    elseif ns.db and ns.db.history then
+        for i = #ns.db.history, 1, -1 do
+            if ns.db.history[i].title == title then ns.db.history[i].turnedIn = true; break end
+        end
+    end
     local qid
     for id, t in pairs(titleById) do if t == title and id > 0 then qid = id end end
     if qid then
@@ -645,6 +657,32 @@ local function ArchiveSession(title, s)
     pending[title] = nil
 end
 
+-- A quest abandoned (a wipe, an escort gone wrong) and picked up again carries on with its old session: the latest
+-- one in the history with its title, unless that one was turned in. Sessions archived before turn-ins were marked
+-- count as turned in when Questie has the quest as completed.
+local function Resume(title, questId)
+    if ns.db.resumeAbandoned == false then return nil end   -- "Resume abandoned quests" turned off
+    local h = ns.db.history or {}
+    for i = #h, 1, -1 do
+        local old = h[i]
+        if old.title == title then
+            if old.turnedIn then return nil end
+            local ok, c = pcall(function() return Questie.db.char.complete[questId or old.questId] end)
+            if ok and c then return nil end
+            table.remove(h, i)
+            old.active, old.resumeChecked, old.lastActive = true, true, nil
+            return old
+        end
+    end
+end
+-- anything counted yet: kills, drops or items
+local function Counted(s)
+    for _, m in pairs(s.mobs or {}) do
+        if (m.kills or 0) + (m.drops or 0) + (m.items or 0) > 0 then return true end
+    end
+    return false
+end
+
 local function ScanQuests()
     local seen = {}
     local pend = 0
@@ -713,9 +751,25 @@ local function ScanQuests()
             local s = ns.db.quests[title]
             if not s or not s.active then
                 if s then ArchiveSession(title, s) end
-                s = NewSession(title)
+                s = Resume(title, q.questId)
+                if s then
+                    Notice("Picked up '" .. title .. "' again: carrying on from " .. FormatTime(s.elapsed) .. ". /qmt fresh to start over.")
+                else
+                    s = NewSession(title)
+                    s.resumeChecked = true
+                    Notice("Tracking '" .. title .. "'.")
+                end
                 ns.db.quests[title] = s
-                Notice("Tracking '" .. title .. "'.")
+            elseif not s.resumeChecked then
+                -- a session from before resuming existed: if nothing's counted on it yet, the abandoned one takes over
+                s.resumeChecked = true
+                local old = not Counted(s) and Resume(title, q.questId)
+                if old then
+                    old.elapsed, old.idle = old.elapsed + s.elapsed, (old.idle or 0) + (s.idle or 0)
+                    s = old
+                    ns.db.quests[title] = s
+                    Notice("Picked up '" .. title .. "' again: carrying on from " .. FormatTime(s.elapsed) .. ". /qmt fresh to start over.")
+                end
             end
             -- item counts from the log, to catch items that arrive without a loot line (mail, bank, trade)
             s.have = s.have or {}
@@ -773,6 +827,19 @@ local function ScanQuests()
     if ns.PinScan then pcall(ns.PinScan, log) end   -- Zones.lua: pins move along their quest chains
 end
 
+-- /qmt fresh: the shown quest starts over from zero; its session so far goes to the history
+local function StartFresh(s)
+    if not (s and s.active ~= false and s.title and ns.db.quests[s.title] == s) then return false end
+    local title = s.title
+    ArchiveSession(title, s)
+    local new = NewSession(title)
+    new.resumeChecked, new.questId, new.objectives, new.zone = true, s.questId, s.objectives, s.zone
+    new.known, new.knownObjs, new.sourceItems, new.objectiveOnly, new.knownV = s.known, s.knownObjs, s.sourceItems, s.objectiveOnly, s.knownV
+    ns.db.quests[title] = new
+    pcall(ScanQuests)
+    return true
+end
+
 local function Debug()
     local t = {}
     print_("Quest Mob Tracker v" .. Version())
@@ -802,6 +869,8 @@ ns.ReadQuestLog, ns.Try, ns.pendingList, ns.pendingTitles, ns.pendingIds = ReadQ
 ns.completedQuests, ns.inProgress, ns.login, ns.dbg, ns.Dbg = completedQuests, inProgress, login, dbg, Dbg
 ns.titleById, ns.CountTurnIn, ns.QuestRewardSeen, ns.TimeLeft, ns.WINDOWS = titleById, CountTurnIn, QuestRewardSeen, TimeLeft, WINDOWS
 ns.CRAFTED, ns.recentChatItem, ns.OnWindowEvent, ns.WindowSource, ns.CreditOther = CRAFTED, recentChatItem, OnWindowEvent, WindowSource, CreditOther
-ns.RepGained = RepGained
+ns.RepGained, ns.StartFresh, ns.QuestRepReward, ns.AtMaxLevel = RepGained, StartFresh, QuestRepReward, AtMaxLevel
+-- a turn-in a moment ago: reputation lines now are its reward, not a kill's
+ns.TurnInNear = function() return GetTime() - lastTurnInAt < PAIR_WINDOW end
 ns.ArchiveSession, ns.ScanQuests, ns.Debug, ns.WatchedRep = ArchiveSession, ScanQuests, Debug, WatchedRep
 ns.SetHandInWaypoint, ns.HasHandInPoint, ns.QuestDestination = SetHandInWaypoint, HasHandInPoint, QuestDestination

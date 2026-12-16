@@ -2,6 +2,11 @@
 
 Versions follow [Semantic Versioning](https://semver.org): MAJOR.MINOR.PATCH.
 
+## 0.4.76
+
+- A quest you abandon and pick up again carries on with its old time, kills and drops. `/qmt fresh` starts it over, and "Resume abandoned quests" in the settings turns this off. A quest you turned in starts fresh.
+- At max level the XP tile and column show Rep: each mob's kill reputation with the faction on your bar, or with no faction set, the one this quest's mobs gave the most. The bar's tooltip leaves out XP earned, and says how to put a faction on the bar when none is set.
+
 ## 0.4.75
 
 - Pin quests with the star by the gear or `/qmt pin`. A pinned quest is always tracked, zone tracking and turn-in runs leave it alone, and the pin moves to the next quest of its chain when you pick that up. `/qmt pin list` and `/qmt pin clear` manage them.

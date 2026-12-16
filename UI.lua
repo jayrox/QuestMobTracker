@@ -308,6 +308,36 @@ local function BuildUI()
         local s = ns.picked
         if not s then return end
         GameTooltip:SetOwner(self, "ANCHOR_BOTTOM")
+        local rep = self.qmtRep
+        if self.qmtRepBy then   -- max level, no faction on the bar: every faction's reputation from this quest's mobs
+            GameTooltip:AddLine("Reputation from this quest's mobs", 1, 0.82, 0)
+            GameTooltip:AddLine("The tile and column show the faction with the most.", 0.6, 0.6, 0.6, true)
+            local names = {}
+            for f in pairs(self.qmtRepBy) do names[#names + 1] = f end
+            table.sort(names)
+            for _, f in ipairs(names) do
+                GameTooltip:AddDoubleLine(f, string.format("%+d", self.qmtRepBy[f]), 1, 1, 1, 0.4, 0.9, 0.5)
+            end
+            if #names == 0 then GameTooltip:AddLine("None yet", 0.6, 0.6, 0.6) end
+            GameTooltip:AddDoubleLine("Per hour", string.format("%d", self.qmtPerHr or 0), 0.7, 0.7, 0.7, 0.7, 0.7, 0.7)
+            GameTooltip:AddLine("Show a faction as your experience bar to follow just that one.", 0.6, 0.6, 0.6, true)
+            GameTooltip:Show()
+            return
+        end
+        if rep then   -- max level: reputation with the watched faction
+            GameTooltip:AddLine("Quest reputation: " .. rep.name, 1, 0.82, 0)
+            GameTooltip:AddDoubleLine("From mobs", tostring(self.qmtXP or 0), 1, 1, 1, 1, 1, 1)
+            local reward = s.questId and ns.QuestRepReward and ns.QuestRepReward(s.questId, rep.id, rep.name) or 0
+            if reward > 0 then
+                GameTooltip:AddDoubleLine("Quest reward", tostring(reward), 1, 1, 1, 1, 1, 1)
+                GameTooltip:AddDoubleLine("Total so far + reward", tostring((self.qmtXP or 0) + reward), 1, 0.82, 0, 1, 0.82, 0)
+            else
+                GameTooltip:AddLine("Quest reward unknown until you turn it in once", 0.6, 0.6, 0.6, true)
+            end
+            GameTooltip:AddDoubleLine("Per hour", string.format("%d", self.qmtPerHr or 0), 0.7, 0.7, 0.7, 0.7, 0.7, 0.7)
+            GameTooltip:Show()
+            return
+        end
         GameTooltip:AddLine("Quest XP", 1, 0.82, 0)
         GameTooltip:AddDoubleLine("From mobs", tostring(self.qmtXP or 0), 1, 1, 1, 1, 1, 1)
         if s.rewardXP then
@@ -517,51 +547,61 @@ local function BuildUI()
         local xp, mx = UnitXP("player"), UnitXPMax("player")
         local rep = ns.barRepShown   -- max level: the faction shown as the experience bar
         if rep then xp, mx = rep.value - rep.min, rep.max - rep.min end
-        if not mx or mx <= 0 then return end
+        -- max level with no faction on the bar: nothing to fill it with, so say how to pick one
+        local noFaction = not rep and ns.AtMaxLevel and ns.AtMaxLevel()
+        if not noFaction and (not mx or mx <= 0) then return end
         AnchorBeside(self)
-        if rep then
-            local label = rep.standing and _G["FACTION_STANDING_LABEL" .. rep.standing]
-            local c = StandingColor(rep.standing) or { r = 0.4, g = 0.7, b = 1 }
-            GameTooltip:AddDoubleLine(rep.name, label or "", 1, 0.82, 0, c.r, c.g, c.b)
-            GameTooltip:AddDoubleLine("Current", string.format("%d / %d (%.0f%%)", xp, mx, xp / mx * 100), c.r, c.g, c.b, 1, 1, 1)
+        if noFaction then
+            GameTooltip:AddLine("No reputation on the bar", 1, 0.82, 0)
+            GameTooltip:AddLine("At max level the bar can follow a faction: open the reputation window, pick one and "
+                .. "tick \"Show as Experience Bar\".", 1, 1, 1, true)
         else
-            GameTooltip:AddLine("Level " .. (UnitLevel("player") or "?") .. " progress", 1, 0.82, 0)
-            GameTooltip:AddDoubleLine("Current", string.format("%d / %d (%.0f%%)", xp, mx, xp / mx * 100), 0.4, 0.7, 1, 1, 1, 1)
-        end
-        GameTooltip:AddDoubleLine("Completed quests", string.format("+%d (%.0f%%)", ns.pendingXP, ns.pendingXP / mx * 100), 0.4, 0.9, 0.5, 1, 1, 1)
-        if #completedQuests > 0 then
-            if IsShiftKeyDown() then
-                -- the completed quests by zone, in quest log order, with what each one pays
-                local lastZone
-                GameTooltip:AddLine(" ")
-                for _, c in ipairs(completedQuests) do
-                    local zone = c.zone or "Other"
-                    if zone ~= lastZone then
-                        GameTooltip:AddLine(zone, 0.62, 0.64, 0.7)
-                        lastZone = zone
-                    end
-                    local reward = {}
-                    if rep then
-                        if (c.rep or 0) ~= 0 then reward[#reward + 1] = string.format("%+d rep", c.rep) end
-                    elseif c.xp > 0 then reward[#reward + 1] = "+" .. c.xp .. " XP" end
-                    if c.copper > 0 then reward[#reward + 1] = CoinText(c.copper) end
-                    GameTooltip:AddDoubleLine("  " .. c.title, #reward > 0 and table.concat(reward, "   ") or "-", 0.85, 0.85, 0.85, 0.4, 0.9, 0.5)
-                end
-                GameTooltip:AddLine(" ")
+            if rep then
+                local label = rep.standing and _G["FACTION_STANDING_LABEL" .. rep.standing]
+                local c = StandingColor(rep.standing) or { r = 0.4, g = 0.7, b = 1 }
+                GameTooltip:AddDoubleLine(rep.name, label or "", 1, 0.82, 0, c.r, c.g, c.b)
+                GameTooltip:AddDoubleLine("Current", string.format("%d / %d (%.0f%%)", xp, mx, xp / mx * 100), c.r, c.g, c.b, 1, 1, 1)
+            else
+                GameTooltip:AddLine("Level " .. (UnitLevel("player") or "?") .. " progress", 1, 0.82, 0)
+                GameTooltip:AddDoubleLine("Current", string.format("%d / %d (%.0f%%)", xp, mx, xp / mx * 100), 0.4, 0.7, 1, 1, 1, 1)
             end
+            GameTooltip:AddDoubleLine("Completed quests", string.format("+%d (%.0f%%)", ns.pendingXP, ns.pendingXP / mx * 100), 0.4, 0.9, 0.5, 1, 1, 1)
+            if #completedQuests > 0 then
+                if IsShiftKeyDown() then
+                    -- the completed quests by zone, in quest log order, with what each one pays
+                    local lastZone
+                    GameTooltip:AddLine(" ")
+                    for _, c in ipairs(completedQuests) do
+                        local zone = c.zone or "Other"
+                        if zone ~= lastZone then
+                            GameTooltip:AddLine(zone, 0.62, 0.64, 0.7)
+                            lastZone = zone
+                        end
+                        local reward = {}
+                        if rep then
+                            if (c.rep or 0) ~= 0 then reward[#reward + 1] = string.format("%+d rep", c.rep) end
+                        elseif c.xp > 0 then reward[#reward + 1] = "+" .. c.xp .. " XP" end
+                        if c.copper > 0 then reward[#reward + 1] = CoinText(c.copper) end
+                        GameTooltip:AddDoubleLine("  " .. c.title, #reward > 0 and table.concat(reward, "   ") or "-", 0.85, 0.85, 0.85, 0.4, 0.9, 0.5)
+                    end
+                    GameTooltip:AddLine(" ")
+                end
+            end
+            GameTooltip:AddDoubleLine("After turn-ins", string.format("%d / %d", xp + ns.pendingXP, mx), 0.7, 0.7, 0.7, 1, 1, 1)
+            if ns.focusXP > 0 then
+                GameTooltip:AddDoubleLine("If shown quest is done", string.format("+%d -> %d / %d", ns.focusXP, xp + ns.pendingXP + ns.focusXP, mx), 0.7, 0.7, 0.7, 1, 1, 1)
+            end
+            if ns.trackedXP > ns.focusXP then
+                GameTooltip:AddDoubleLine("If all quests on the bar are done", string.format("+%d -> %d / %d", ns.trackedXP, xp + ns.pendingXP + ns.trackedXP, mx), 0.7, 0.7, 0.7, 1, 1, 1)
+            end
+            GameTooltip:AddDoubleLine("Remaining", tostring(math.max(0, mx - xp - ns.pendingXP)), 0.7, 0.7, 0.7, 1, 1, 1)
         end
-        GameTooltip:AddDoubleLine("After turn-ins", string.format("%d / %d", xp + ns.pendingXP, mx), 0.7, 0.7, 0.7, 1, 1, 1)
-        if ns.focusXP > 0 then
-            GameTooltip:AddDoubleLine("If shown quest is done", string.format("+%d -> %d / %d", ns.focusXP, xp + ns.pendingXP + ns.focusXP, mx), 0.7, 0.7, 0.7, 1, 1, 1)
-        end
-        if ns.trackedXP > ns.focusXP then
-            GameTooltip:AddDoubleLine("If all quests on the bar are done", string.format("+%d -> %d / %d", ns.trackedXP, xp + ns.pendingXP + ns.trackedXP, mx), 0.7, 0.7, 0.7, 1, 1, 1)
-        end
-        GameTooltip:AddDoubleLine("Remaining", tostring(math.max(0, mx - xp - ns.pendingXP)), 0.7, 0.7, 0.7, 1, 1, 1)
         GameTooltip:AddLine(" ")
         GameTooltip:AddLine("This session (quest related)", 1, 0.82, 0)
         GameTooltip:AddDoubleLine("Quests completed", string.format("%d (%d turned in)", ns.completeCount + login.turnedIn, login.turnedIn), 0.7, 0.7, 0.7, 1, 1, 1)
-        GameTooltip:AddDoubleLine("XP earned", tostring(login.xp), 0.7, 0.7, 0.7, 1, 1, 1)
+        if not (ns.barRepShown or noFaction) then   -- at max level there's no XP to earn: reputation and gold only
+            GameTooltip:AddDoubleLine("XP earned", tostring(login.xp), 0.7, 0.7, 0.7, 1, 1, 1)
+        end
         GameTooltip:AddDoubleLine("Gold earned", CoinText(login.copper), 0.7, 0.7, 0.7, 1, 1, 1)
         local factions = {}
         for name in pairs(login.rep) do factions[#factions + 1] = name end
