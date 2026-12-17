@@ -375,9 +375,23 @@ SlashCmdList["QMT"] = function(input)
             print_("Usage: /qmt alpha 0-1 (now " .. (ns.db.alpha or 0.6) .. ")")
         end
     elseif cmd == "focus" then
-        local name = (input or ""):match("^%S+%s+(.+)$")
-        ns.db.focus = name
-        print_(name and ("Locked on quest matching '" .. name .. "'.") or "Auto-picking the quest you're working on.")
+        local name = (input or ""):match("^%S+%s+(.-)%s*$")
+        local id = name and tonumber(name:match("^(%d+)$"))
+        if id then   -- a quest id: focus that quest's title
+            local title
+            for _, q in ipairs(ns.ReadQuestLog()) do if q.questId == id then title = q.title end end
+            if title then
+                ns.db.focus = title
+                print_("Focused '" .. title .. "' (quest " .. id .. ").")
+            else
+                local ok, qn = pcall(function() return QuestieLoader:ImportModule("QuestieDB").QueryQuestSingle(id, "name") end)
+                print_("Quest " .. id .. (ok and type(qn) == "string" and (" (" .. qn .. ")") or "") .. " isn't in your log.")
+            end
+        else
+            ns.db.focus = name ~= "" and name or nil
+            print_(ns.db.focus and ("Focused quest matching '" .. name .. "'.") or "Auto-picking the quest you're working on.")
+        end
+        if ns.Refresh then ns.Refresh() end
     elseif cmd == "history" then
         if #ns.db.history == 0 then print_("No finished quests yet.") end
         for _, s in ipairs(ns.db.history) do
@@ -389,7 +403,7 @@ SlashCmdList["QMT"] = function(input)
             print_(string.format("%s: %s, %d kills, %d xp, %s", s.title, FormatTime(s.elapsed), k, x, Money(c)))
         end
     else
-        print_("/qmt show | hide | config | focus [quest] | pin [quest | list | clear] | fresh | turnins | scale <n> | alpha <n> | reset | history | kills | debug | trace | party | partytest")
+        print_("/qmt show | hide | config | focus [quest | id] | pin [quest | list | clear] | fresh | turnins | scale <n> | alpha <n> | reset | history | kills | debug | trace | party | partytest")
     end
     ns.Refresh()
 end

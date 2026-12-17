@@ -685,18 +685,34 @@ local function BuildUI()
         GameTooltip:AddLine(" ")
         if g.shown then
             GameTooltip:AddLine("Shown in the window", 0.5, 0.52, 0.58)
+            if ns.QuestieFocusId and ns.QuestieFocusId() == g.questId then
+                GameTooltip:AddLine("Alt-click to unfocus it in Questie", 0.5, 0.52, 0.58)
+            end
         else
             GameTooltip:AddLine("Alt-click to focus this quest", 0.5, 0.52, 0.58)
         end
         GameTooltip:AddLine("Right-click to open it in the quest log", 0.5, 0.52, 0.58)
         GameTooltip:Show()
     end
-    -- focus a quest from the bar: the game's tracker focus, or the /qmt focus lock if one is set
+    -- Questie's own focus (its tracker's focus button), through its API from 12.21.0: nil without one
+    local function QuestieAPI(fn)
+        local api = Questie and Questie.API
+        return api and api.isReady and type(api[fn]) == "function" and api[fn] or nil
+    end
+    ns.QuestieFocusId = function()
+        local ok, id = pcall(function() return Questie.db.char.TrackerFocus end)
+        return ok and type(id) == "number" and id or nil
+    end
+    -- focus a quest from the bar: Questie's focus (which fades the other quests on the map and sets the game's
+    -- too), else the game's tracker focus; or the /qmt focus quest if one is set
     local function FocusQuest(title)
         local s = ns.db.quests[title]
         local id = s and s.questId
+        local setFocus = QuestieAPI("SetFocusQuest")
         if ns.db.focus and ns.db.focus ~= "" then
             ns.db.focus = title
+        elseif id and setFocus and select(2, pcall(setFocus, id)) == true then
+            -- focused in Questie; false means it can't be (no locations for it), so the game's focus below
         elseif id and C_SuperTrack and C_SuperTrack.SetSuperTrackedQuestID then
             C_SuperTrack.SetSuperTrackedQuestID(id)
         elseif id and SetSuperTrackedQuestID then
@@ -777,6 +793,10 @@ local function BuildUI()
         if g and not g.shown then
             FocusQuest(g.title)
             self.qmtSeg = nil   -- redraw the tooltip on the next frame
+        elseif g and g.shown and g.questId and ns.QuestieFocusId() == g.questId and QuestieAPI("ClearFocusQuest") then
+            pcall(QuestieAPI("ClearFocusQuest"))   -- the shown quest is Questie's focus: Alt-click again unfocuses it
+            self.qmtSeg = nil
+            ns.Refresh()
         end
     end)
 

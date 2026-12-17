@@ -776,7 +776,7 @@ ns.Refresh = function()
                 r:Hide()
             end
         end
-        ns.ui.foot:SetText(string.format("%d source(s) known%s", #names, (ns.db.focus and ns.db.focus ~= "") and "  ·  locked (/qmt focus to unlock)" or ""))
+        ns.ui.foot:SetText(string.format("%d source(s) known%s", #names, (ns.db.focus and ns.db.focus ~= "") and "  ·  focused (/qmt focus to clear)" or ""))
         if #names > MAX_MOBS then
             ns.ui.more:SetText(string.format("%d-%d of %d  ·  scroll for more",
                 ns.scrollOffset + 1, ns.scrollOffset + MAX_MOBS, #names))

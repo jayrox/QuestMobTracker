@@ -2,6 +2,12 @@
 
 Versions follow [Semantic Versioning](https://semver.org): MAJOR.MINOR.PATCH.
 
+## 0.4.77
+
+- Alt-click focuses the quest in Questie (12.21.0 or later), and Alt-click again unfocuses it. Without Questie it still uses the game's focus.
+- `/qmt focus` takes a quest id as well as a name, e.g. `/qmt focus 6026`.
+- The window and commands say "focus" everywhere, like the game and Questie.
+
 ## 0.4.76
 
 - A quest you abandon and pick up again carries on with its old time, kills and drops. `/qmt fresh` starts it over, and "Resume abandoned quests" in the settings turns this off. A quest you turned in starts fresh.

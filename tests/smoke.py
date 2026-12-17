@@ -473,6 +473,13 @@ C_QuestLog.IsComplete=function() return false end; C_QuestLog.GetNumQuestWatches
 C_QuestLog.AddQuestWatch=function(id) watched[id]=true end
 watched[73]=nil; watched[74]=nil
 GetRealZoneText=function() return "Badlands" end; ev(f,"ZONE_CHANGED_NEW_AREA")
+print("== /qmt focus with a quest id")
+SlashCmdList.QMT("focus 71")
+check("/qmt focus <id> locks on that quest's title", QuestMobTrackerDB.focus == "Ogres" and sawLine("Focused 'Ogres' (quest 71)."))
+SlashCmdList.QMT("focus 9999")
+check("an id not in the log says so and keeps the lock", QuestMobTrackerDB.focus == "Ogres" and sawLine("Quest 9999") and sawLine("isn't in your log."))
+SlashCmdList.QMT("focus")
+check("/qmt focus alone unlocks", QuestMobTrackerDB.focus == nil and sawLine("Auto-picking the quest you're working on."))
 print("== pinned quests")
 SlashCmdList.QMT("pin Woodpaw")
 check("/qmt pin <quest> pins it and tracks it in another zone", QuestMobTrackerDB.pinned[70] == "Woodpaw" and watched[70]
@@ -644,6 +651,28 @@ segs=rawget(bar,'segs')
 local shownSeg
 for _,g in ipairs(segs) do if g.shown then shownSeg=g end end
 check("the clicked quest is now the one shown", shownSeg and shownSeg.title==other.title)
+print("== with Questie's focus API (12.21.0), Alt-click focuses in Questie")
+local savedAPI, savedChar = Questie.API, Questie.db.char
+Questie.db.char = Questie.db.char or {}
+local qFocus, qCleared, qCan = nil, false, true
+Questie.API = {isReady=true,
+  SetFocusQuest=function(id) if not qCan then return false end qFocus=id; superSet=id; Questie.db.char.TrackerFocus=id; return true end,
+  ClearFocusQuest=function() qCleared=true; Questie.db.char.TrackerFocus=nil; return true end}
+local function segBy(shown) for _,g in ipairs(rawget(bar,'segs')) do if (g.shown and true or false)==shown then return g end end end
+local fseg = segBy(false); cx=100+(fseg.x0+fseg.x1)/2
+pc(bar._s.OnMouseUp, bar, "LeftButton")
+check("Alt-click focuses through Questie's API", qFocus==fseg.questId and superSet==fseg.questId)
+ns.Refresh(); local nowShown = segBy(true); cx=100+(nowShown.x0+nowShown.x1)/2
+tipLines={}; pc(bar._s.OnUpdate, bar)
+check("the focused quest's part offers to unfocus it", tipHas("Alt-click to unfocus it in Questie"))
+pc(bar._s.OnMouseUp, bar, "LeftButton")
+check("Alt-click on it again unfocuses it in Questie", qCleared and Questie.db.char.TrackerFocus==nil)
+qCan=false; superSet=nil; ns.Refresh()
+local t2 = segBy(false); cx=100+(t2.x0+t2.x1)/2
+pc(bar._s.OnMouseUp, bar, "LeftButton")
+check("a quest Questie can't focus gets the game's focus instead", superSet==t2.questId and qFocus~=t2.questId)
+Questie.API, Questie.db.char = savedAPI, savedChar
+superSet=clicked; ns.Refresh()
 alt=false
 tipLines={}; shiftDown=true; pc(bar._s.OnUpdate, bar)
 check("Shift over a quest's part still shows the level tooltip", tipHas("progress"))
