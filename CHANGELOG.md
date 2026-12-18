@@ -2,6 +2,11 @@
 
 Versions follow [Semantic Versioning](https://semver.org): MAJOR.MINOR.PATCH.
 
+## 0.4.78
+
+- A quest you focus somewhere else, such as OpenMap's quest log or the map, is focused in Questie too, and unfocusing it there unfocuses it in Questie. The focus the game gives a quest you just accepted isn't passed on.
+- `/qmt focus <quest>` focuses the quest in Questie and the game as well as the window.
+
 ## 0.4.77
 
 - Alt-click focuses the quest in Questie (12.21.0 or later), and Alt-click again unfocuses it. Without Questie it still uses the game's focus.
