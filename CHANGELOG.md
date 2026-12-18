@@ -2,6 +2,10 @@
 
 Versions follow [Semantic Versioning](https://semver.org): MAJOR.MINOR.PATCH.
 
+## 0.4.79
+
+- The minimap menu's turn-in run is now a "Completed Only" checkbox: tick it to track only the quests you can hand in, untick it to stop.
+
 ## 0.4.78
 
 - A quest you focus somewhere else, such as OpenMap's quest log or the map, is focused in Questie too, and unfocusing it there unfocuses it in Questie. The focus the game gives a quest you just accepted isn't passed on.

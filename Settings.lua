@@ -189,7 +189,7 @@ ns.RegisterOptions = function()
 end
 
 ---------------------------------------------------------------------------
--- Minimap button: click toggles the window, right-click opens its menu (turn-in run, settings), drag to move it round the minimap
+-- Minimap button: click toggles the window, right-click opens its menu (completed only, settings), drag to move it round the minimap
 ---------------------------------------------------------------------------
 local minimapBtn
 local function PlaceMinimapButton()
@@ -223,14 +223,14 @@ ns.UpdateMinimapButton = function()
                     root:CreateCheckbox("Show the window", function() return ns.ui:IsShown() end, function()
                         ns.db.hidden = ns.ui:IsShown(); ns.ui:SetShown(not ns.db.hidden)
                     end)
-                    if ns.db.turnInRun then
-                        root:CreateButton("Stop the turn-in run", function() zt.EndRun("Turn-in run stopped.") end)
-                    else
-                        local b = root:CreateButton(ns.completeCount > 0
-                            and string.format("Start a turn-in run (%d to hand in)", ns.completeCount)
-                            or "Start a turn-in run (nothing to hand in)", function() zt.StartRun() end)
-                        if b and b.SetEnabled then b:SetEnabled(ns.completeCount > 0) end
-                    end
+                    -- a turn-in run: only the completed quests tracked while it's ticked
+                    local b = root:CreateCheckbox(ns.completeCount > 0
+                        and string.format("Completed Only (%d to hand in)", ns.completeCount)
+                        or "Completed Only (nothing to hand in)",
+                        function() return ns.db.turnInRun ~= nil end, function()
+                            if ns.db.turnInRun then zt.EndRun("Turn-in run stopped.") else zt.StartRun() end
+                        end)
+                    if b and b.SetEnabled then b:SetEnabled(ns.db.turnInRun ~= nil or ns.completeCount > 0) end
                     root:CreateButton("Settings", function() pcall(ns.OpenConfig) end)
                 end)
             elseif ns.ui:IsShown() then

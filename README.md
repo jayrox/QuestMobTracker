@@ -30,7 +30,7 @@ The window stays on the quest focused in the game's tracker, even while you kill
 
 ## Commands
 
-- The minimap button shows or hides the window on click. Right-click it for a menu: show the window, start or stop a turn-in run (see `/qmt turnins`), and settings. Drag it to move it; turn it off in settings.
+- The minimap button shows or hides the window on click. Right-click it for a menu: show the window, Completed Only (tick it for a turn-in run, see `/qmt turnins`), and settings. Drag it to move it; turn it off in settings.
 - `/qmt show` and `/qmt hide` show or hide the window.
 - `/qmt config` opens the settings window: size, background opacity, locking the window, and the chat messages. The gear button on the window does the same.
 - `/qmt focus <quest>` focuses the window on a quest by name, or by quest id: `/qmt focus 6026`, and focuses it in Questie and the game too. `/qmt focus` on its own goes back to following the game's tracker.

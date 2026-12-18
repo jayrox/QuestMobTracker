@@ -450,7 +450,8 @@ print("== the minimap button's right-click menu")
 local mm; for _,fr in ipairs(frames) do if rawget(fr,'_s') and rawget(fr,'_s').OnDragStart and rawget(fr,'_s').OnClick then mm=fr end end
 local items
 local function root() local r={}; function r:CreateTitle(t) items[#items+1]={text=t} end
-  function r:CreateCheckbox(t,get,set) items[#items+1]={text=t,fn=set} end
+  function r:CreateCheckbox(t,get,set) local it={text=t,fn=set,get=get,enabled=true}; items[#items+1]=it
+    return {SetEnabled=function(_,v) it.enabled=v end} end
   function r:CreateButton(t,fn) local it={text=t,fn=fn,enabled=true}; items[#items+1]=it
     return {SetEnabled=function(_,v) it.enabled=v end} end
   function r:CreateDivider() end; return r end
@@ -458,14 +459,15 @@ local function menu() items={}; mm._s.OnClick(mm,"RightButton"); return items en
 local function find(prefix) for _,it in ipairs(items) do if it.text:sub(1,#prefix)==prefix then return it end end end
 MenuUtil={CreateContextMenu=function(owner,gen) gen(owner,root()) end}
 menu()
-local start=find("Start a turn-in run")
-check("it offers a turn-in run, with how many quests to hand in", start and start.text:find("(2 to hand in)",1,true) and start.enabled)
+local start=find("Completed Only")
+check("it offers Completed Only as a checkbox, with how many quests to hand in", start and start.get
+  and start.text:find("(2 to hand in)",1,true) and start.enabled and not start.get())
 check("and settings", find("Settings") ~= nil)
 start.fn()
-check("which starts the run", QuestMobTrackerDB.turnInRun ~= nil)
+check("which starts a turn-in run", QuestMobTrackerDB.turnInRun ~= nil)
 menu()
-local stop=find("Stop the turn-in run")
-check("while a run is on it offers to stop it", stop ~= nil and not find("Start a turn-in run"))
+local stop=find("Completed Only")
+check("while a run is on it's ticked", stop ~= nil and stop.get())
 stop.fn()
 check("which stops it", QuestMobTrackerDB.turnInRun == nil)
 MenuUtil=nil
