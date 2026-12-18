@@ -382,6 +382,7 @@ SlashCmdList["QMT"] = function(input)
             for _, q in ipairs(ns.ReadQuestLog()) do if q.questId == id then title = q.title end end
             if title then
                 ns.db.focus = title
+                ns.FocusEverywhere(id)
                 print_("Focused '" .. title .. "' (quest " .. id .. ").")
             else
                 local ok, qn = pcall(function() return QuestieLoader:ImportModule("QuestieDB").QueryQuestSingle(id, "name") end)
@@ -389,6 +390,11 @@ SlashCmdList["QMT"] = function(input)
             end
         else
             ns.db.focus = name ~= "" and name or nil
+            if ns.db.focus then   -- the first quest in the log it matches, as the window picks it
+                for _, q in ipairs(ns.ReadQuestLog()) do
+                    if q.questId and q.title:lower():find(name:lower(), 1, true) then ns.FocusEverywhere(q.questId); break end
+                end
+            end
             print_(ns.db.focus and ("Focused quest matching '" .. name .. "'.") or "Auto-picking the quest you're working on.")
         end
         if ns.Refresh then ns.Refresh() end

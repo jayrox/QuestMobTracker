@@ -703,23 +703,49 @@ local function BuildUI()
         local ok, id = pcall(function() return Questie.db.char.TrackerFocus end)
         return ok and type(id) == "number" and id or nil
     end
-    -- focus a quest from the bar: Questie's focus (which fades the other quests on the map and sets the game's
-    -- too), else the game's tracker focus; or the /qmt focus quest if one is set
+    -- focus a quest everywhere: Questie's focus (which fades the other quests on the map and sets the game's too),
+    -- else the game's tracker focus. False when neither could.
+    ns.FocusEverywhere = function(id)
+        if not id then return false end
+        local setFocus = QuestieAPI("SetFocusQuest")
+        if setFocus and select(2, pcall(setFocus, id)) == true then return true end   -- false: no locations for it
+        if C_SuperTrack and C_SuperTrack.SetSuperTrackedQuestID then C_SuperTrack.SetSuperTrackedQuestID(id); return true end
+        if SetSuperTrackedQuestID then SetSuperTrackedQuestID(id); return true end
+        return false
+    end
+    -- the game's focus set somewhere else (another addon's quest log, the map) is passed on to Questie, unless
+    -- Questie follows it itself. Not the focus the game gives a quest you just accepted: Questie drops that one.
+    -- Checked a moment later, as QUEST_ACCEPTED comes after the focus change it causes.
+    local function GameFocusId()
+        local id = C_SuperTrack and C_SuperTrack.GetSuperTrackedQuestID and C_SuperTrack.GetSuperTrackedQuestID()
+        return id and id ~= 0 and id or nil
+    end
+    ns.SyncFocus = function()
+        if ns.syncDue then return end
+        ns.syncDue = true
+        C_Timer.After(0.3, function()
+            ns.syncDue = nil
+            local before, id = ns.lastGameFocus, GameFocusId()
+            ns.lastGameFocus = id
+            if ns.acceptedAt and GetTime() - ns.acceptedAt < 1 then return end
+            local ok, follows = pcall(function() return Questie.db.profile.trackerFollowSuperTracking end)
+            if ok and follows then return end
+            local qf = ns.QuestieFocusId()
+            if id and id ~= qf then
+                local setFocus = QuestieAPI("SetFocusQuest")
+                if setFocus then pcall(setFocus, id) end
+            elseif not id and qf and qf == before then   -- unfocused elsewhere
+                local clear = QuestieAPI("ClearFocusQuest")
+                if clear then pcall(clear) end
+            end
+            ns.Refresh()
+        end)
+    end
+    -- focus a quest from the bar, everywhere; with a /qmt focus quest set, the window moves to it as well
     local function FocusQuest(title)
         local s = ns.db.quests[title]
-        local id = s and s.questId
-        local setFocus = QuestieAPI("SetFocusQuest")
-        if ns.db.focus and ns.db.focus ~= "" then
-            ns.db.focus = title
-        elseif id and setFocus and select(2, pcall(setFocus, id)) == true then
-            -- focused in Questie; false means it can't be (no locations for it), so the game's focus below
-        elseif id and C_SuperTrack and C_SuperTrack.SetSuperTrackedQuestID then
-            C_SuperTrack.SetSuperTrackedQuestID(id)
-        elseif id and SetSuperTrackedQuestID then
-            SetSuperTrackedQuestID(id)
-        else
-            ns.db.focus = title
-        end
+        local focused = ns.FocusEverywhere(s and s.questId)
+        if (ns.db.focus and ns.db.focus ~= "") or not focused then ns.db.focus = title end
         ns.Refresh()
     end
     -- open the quest log on a quest. Forever's log lives on the world map, and opening it there from addon code taints

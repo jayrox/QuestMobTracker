@@ -26,14 +26,14 @@ Questie is optional. If installed, its database is used to list the mobs and obj
 
 ![Fishing quest](media/main_fishing.png)
 
-The window stays on the quest focused in the game's tracker, even while you kill or loot for other quests. With no quest focused, it follows whichever quest you're working on. Use `/qmt focus` to focus one by name or quest id.
+The window stays on the quest focused in the game's tracker, even while you kill or loot for other quests. With no quest focused, it follows whichever quest you're working on. Use `/qmt focus` to focus one by name or quest id. A quest you focus somewhere else, such as another addon's quest log or the map, is focused in Questie too.
 
 ## Commands
 
 - The minimap button shows or hides the window on click. Right-click it for a menu: show the window, start or stop a turn-in run (see `/qmt turnins`), and settings. Drag it to move it; turn it off in settings.
 - `/qmt show` and `/qmt hide` show or hide the window.
 - `/qmt config` opens the settings window: size, background opacity, locking the window, and the chat messages. The gear button on the window does the same.
-- `/qmt focus <quest>` focuses the window on a quest by name, or by quest id: `/qmt focus 6026`. `/qmt focus` on its own goes back to following the game's tracker.
+- `/qmt focus <quest>` focuses the window on a quest by name, or by quest id: `/qmt focus 6026`, and focuses it in Questie and the game too. `/qmt focus` on its own goes back to following the game's tracker.
 - `/qmt scale <n>` makes the window bigger or smaller, from 0.4 to 2, for example `/qmt scale 1.2`.
 - `/qmt alpha <n>` sets how see-through the window is, from 0 to 1.
 - `/qmt zone` turns Questie's "Only Show Quests In Current Zone" tracker setting on or off. It's also in the settings window. In a zone with none of your tracked quests, like a city, Questie lists them all until you reach a zone that has one; turn off "Show all quests in towns" in settings to keep the filter there. While it's on, this window shows one of the zone's quests when nothing else is going on. Questie still hides quests you haven't tracked.

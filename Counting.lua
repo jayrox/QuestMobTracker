@@ -688,10 +688,13 @@ frame:SetScript("OnEvent", function(_, event, ...)
         pcall(function() CountTurnIn(TitleFor(questId), "QUEST_TURNED_IN event") end)
     elseif event == "PLAYER_LOGIN" or event == "QUEST_LOG_UPDATE" or event == "QUEST_ACCEPTED"
         or event == "UNIT_QUEST_LOG_CHANGED" then
+        if event == "QUEST_ACCEPTED" then ns.acceptedAt = GetTime() end
         pcall(HookQuestie)
         UpdateZoneSoon()   -- a quest picked up or handed in can fill or empty the zone
         local ok, err = pcall(ScanQuests)
         if not ok and not ns.scanErrShown then ns.scanErrShown = true; print_("Scan error: " .. tostring(err)) end
+    elseif event == "SUPER_TRACKING_CHANGED" then
+        if ns.SyncFocus then pcall(ns.SyncFocus) end
     elseif event == "PLAYER_TARGET_CHANGED" then
         pcall(RememberUnit, "target")
         ns.Refresh()
@@ -771,6 +774,7 @@ registering = "CHAT_MSG_COMBAT_FACTION_CHANGE"; Registered("CHAT_MSG_COMBAT_FACT
 registering = "CHAT_MSG_MONEY"; Registered("CHAT_MSG_MONEY", pcall(frame.RegisterEvent, frame, "CHAT_MSG_MONEY"))
 registering = "ZONE_CHANGED_NEW_AREA"; Registered("ZONE_CHANGED_NEW_AREA", pcall(frame.RegisterEvent, frame, "ZONE_CHANGED_NEW_AREA"))
 pcall(frame.RegisterEvent, frame, "QUEST_WATCH_LIST_CHANGED")
+pcall(frame.RegisterEvent, frame, "SUPER_TRACKING_CHANGED")   -- not on clients without the game's focus
 -- vendor, auction house, mail, bank and trade windows: where an item came from when no corpse was looted.
 -- Quietly skipped if this client lacks one of them.
 for e in pairs(WINDOWS) do pcall(frame.RegisterEvent, frame, e) end

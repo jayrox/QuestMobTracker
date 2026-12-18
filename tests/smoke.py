@@ -474,10 +474,16 @@ C_QuestLog.AddQuestWatch=function(id) watched[id]=true end
 watched[73]=nil; watched[74]=nil
 GetRealZoneText=function() return "Badlands" end; ev(f,"ZONE_CHANGED_NEW_AREA")
 print("== /qmt focus with a quest id")
+local sset; local savedST=C_SuperTrack
+C_SuperTrack={GetSuperTrackedQuestID=function() return sset or 0 end, SetSuperTrackedQuestID=function(id) sset=id end}
 SlashCmdList.QMT("focus 71")
 check("/qmt focus <id> locks on that quest's title", QuestMobTrackerDB.focus == "Ogres" and sawLine("Focused 'Ogres' (quest 71)."))
+check("and focuses it in the game too", sset == 71)
 SlashCmdList.QMT("focus 9999")
 check("an id not in the log says so and keeps the lock", QuestMobTrackerDB.focus == "Ogres" and sawLine("Quest 9999") and sawLine("isn't in your log."))
+sset=nil; SlashCmdList.QMT("focus ogr")
+check("/qmt focus <name> focuses the quest it matches in the game too", sset == 71)
+C_SuperTrack=savedST
 SlashCmdList.QMT("focus")
 check("/qmt focus alone unlocks", QuestMobTrackerDB.focus == nil and sawLine("Auto-picking the quest you're working on."))
 print("== pinned quests")
@@ -671,6 +677,18 @@ qCan=false; superSet=nil; ns.Refresh()
 local t2 = segBy(false); cx=100+(t2.x0+t2.x1)/2
 pc(bar._s.OnMouseUp, bar, "LeftButton")
 check("a quest Questie can't focus gets the game's focus instead", superSet==t2.questId and qFocus~=t2.questId)
+print("== the game's focus set somewhere else reaches Questie")
+qCan=true; qFocus=nil; Questie.db.char.TrackerFocus=nil; t0=t0+5
+superSet=fseg.questId; ev(f,"SUPER_TRACKING_CHANGED"); flush()
+check("focusing a quest in another addon focuses it in Questie", qFocus==fseg.questId)
+qCleared=false; superSet=nil; ev(f,"SUPER_TRACKING_CHANGED"); flush()
+check("and unfocusing it there unfocuses it in Questie", qCleared and Questie.db.char.TrackerFocus==nil)
+qFocus=nil; superSet=t2.questId; ev(f,"SUPER_TRACKING_CHANGED"); ev(f,"QUEST_ACCEPTED"); flush()
+check("the focus the game gives a quest you just accepted isn't passed on", qFocus==nil)
+t0=t0+5; local savedProfile=Questie.db.profile; Questie.db.profile={trackerFollowSuperTracking=true}
+superSet=fseg.questId; ev(f,"SUPER_TRACKING_CHANGED"); flush()
+check("nor anything when Questie follows the game's focus itself", qFocus==nil)
+Questie.db.profile=savedProfile
 Questie.API, Questie.db.char = savedAPI, savedChar
 superSet=clicked; ns.Refresh()
 alt=false
