@@ -22,7 +22,7 @@ local config
 ns.OpenConfig = function()
     if config then config:SetShown(not config:IsShown()); return end
     config = CreateFrame("Frame", "QMTConfig", UIParent, BackdropTemplateMixin and "BackdropTemplate" or nil)
-    config:SetSize(300, 458)
+    config:SetSize(300, 486)
     config:SetPoint("CENTER")
     config:SetFrameStrata("DIALOG")
     config:SetMovable(true); config:EnableMouse(true); config:SetClampedToScreen(true)
@@ -153,6 +153,18 @@ ns.OpenConfig = function()
     Tip(resumeCb, "Resume abandoned quests",
         "A quest you abandon and pick up again carries on with its time, kills and drops so far. A quest you turned "
         .. "in starts fresh. /qmt fresh starts the shown quest over.", true)
+    local djCb = Check("DungeonJournal", "Use DungeonJournal", -392,
+        function() return ns.DJInstalled() and ns.db.dungeonJournal ~= false end,
+        function(v) ns.db.dungeonJournal = (not v) and false or nil; pcall(ns.ScanQuests); ns.Refresh() end)
+    if not ns.DJInstalled() then
+        djCb:Disable()
+        local text = djCb.Text or _G[djCb:GetName() .. "Text"]
+        if type(text) == "table" then text:SetTextColor(0.5, 0.5, 0.5) end
+    end
+    Tip(djCb, "Use DungeonJournal",
+        "With the DungeonJournal addon: names the dungeon of a dungeon quest, lists the bosses its objective names "
+        .. "as sources when Questie doesn't know the quest's mobs, and Ctrl-clicking the quest on the level bar "
+        .. "opens it in DungeonJournal.", true)
     zoneCb:SetScript("OnShow", UpdateQuestieChecks)   -- Questie's setting may have changed in its own options
     UpdateQuestieChecks()
 

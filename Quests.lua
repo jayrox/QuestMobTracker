@@ -794,11 +794,19 @@ local function ScanQuests()
             -- so sessions saved before that are read again
             if s.knownV ~= 4 or (not s.known and not s.knownObjs) then
                 local k, ko, si, oo = QuestieMobs(q.questId)   -- nil until Questie's DB is ready
-                if k or ko or si then s.known, s.knownObjs, s.sourceItems, s.objectiveOnly, s.knownV = k, ko, si, oo, 4 end
+                if k or ko or si then
+                    s.known, s.knownObjs, s.sourceItems, s.objectiveOnly, s.knownV = k, ko, si, oo, 4
+                    s.knownDJ = nil
+                end
+            end
+            -- no Questie data on its mobs: the bosses DungeonJournal's objective for it names (Forever's dungeons)
+            if s.knownV ~= 4 and (not s.known or s.knownDJ) then
+                local bosses = ns.DJBosses and ns.DJBosses(q.questId)
+                s.known, s.knownDJ = bosses, bosses and true or nil
             end
             for _, o in ipairs(objs) do
                 -- with Questie data, ignore "monster" objectives that aren't real mobs
-                if o.type == "monster" and (not s.known or s.known[o.name]) then
+                if o.type == "monster" and (not s.known or s.knownDJ or s.known[o.name]) then
                     s.members[o.name] = true
                 end
             end

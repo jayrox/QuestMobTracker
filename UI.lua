@@ -653,7 +653,9 @@ local function BuildUI()
         local s = ns.db.quests[g.title]
         AnchorBeside(self)
         GameTooltip:AddLine(g.title, 1, 0.82, 0)
-        if s and s.zone then GameTooltip:AddLine(s.zone, 0.62, 0.64, 0.7) end
+        local dungeon = ns.DJDungeon and ns.DJDungeon(g.questId or (s and s.questId))
+        if s and s.zone and s.zone ~= dungeon then GameTooltip:AddLine(s.zone, 0.62, 0.64, 0.7) end
+        if dungeon then GameTooltip:AddLine("Dungeon: " .. dungeon, 0.62, 0.64, 0.7) end
         if g.progress then
             local r, gr, b = QuestBarRGB(g.frac or 0)
             GameTooltip:AddLine(string.format("In progress: %d%% done", math.floor((g.frac or 0) * 100 + 0.5)), r, gr, b)
@@ -692,6 +694,7 @@ local function BuildUI()
             GameTooltip:AddLine("Alt-click to focus this quest", 0.5, 0.52, 0.58)
         end
         GameTooltip:AddLine("Right-click to open it in the quest log", 0.5, 0.52, 0.58)
+        if dungeon then GameTooltip:AddLine("Ctrl-click to open it in DungeonJournal", 0.5, 0.52, 0.58) end
         GameTooltip:Show()
     end
     -- Questie's own focus (its tracker's focus button), through its API from 12.21.0: nil without one
@@ -812,6 +815,11 @@ local function BuildUI()
         if button == "RightButton" then   -- right-click a quest's share to open it in the quest log
             local _, g = SegmentAt(self)
             if g then OpenQuestInLog(g.questId) end
+            return
+        end
+        if button == "LeftButton" and IsControlKeyDown and IsControlKeyDown() then   -- Ctrl-click: DungeonJournal
+            local _, g = SegmentAt(self)
+            if g and ns.DJOpen then ns.DJOpen(g.questId) end
             return
         end
         if button ~= "LeftButton" or not (IsAltKeyDown and IsAltKeyDown()) then return end

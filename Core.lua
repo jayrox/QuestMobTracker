@@ -10,6 +10,7 @@
 --
 -- The addon's files, loaded in this order (see the .toc):
 --   Core.lua      shared state and the quest session helpers
+--   Journal.lua   DungeonJournal lookups: a quest's dungeon, the bosses it names, opening its page
 --   Quests.lua    the quest log: Questie lookups, rewards, turn-in detection, timers and the quest scan
 --   UI.lua        the window, the level bar and their tooltips
 --   Zones.lua     zone tracking, Questie's zone filter and turn-in runs

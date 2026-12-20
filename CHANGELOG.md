@@ -2,6 +2,10 @@
 
 Versions follow [Semantic Versioning](https://semver.org): MAJOR.MINOR.PATCH.
 
+## 0.4.80
+
+- Optional DungeonJournal support ("Use DungeonJournal" in settings): dungeon quests show their dungeon, the bosses a quest's objective names count as sources when Questie doesn't know its mobs, and Ctrl-clicking a quest on the level bar opens it in DungeonJournal.
+
 ## 0.4.79
 
 - The minimap menu's turn-in run is now a "Completed Only" checkbox: tick it to track only the quests you can hand in, untick it to stop.

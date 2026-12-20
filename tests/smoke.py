@@ -1049,6 +1049,23 @@ if shownQ and shownQ.questId then
 else
   check("a quest is shown for the star", false)
 end
+print("== DungeonJournal: a dungeon quest Questie knows nothing about")
+local djOpened
+ForeverDungeonJournal_NS={DB={["Hall of Thanes"]={quests={{id=96395,name="An Ancient Grudge",
+    objective="Put the spirit of Faldrim Anvilmar to rest.",faction="Both"}},
+  bosses={{name="Faldrim Anvilmar",aliases={"Faldrim Anvilmar"}},{name="Plunder"}}}},
+  OpenSearchResult=function(r) djOpened=r end}
+local djQ, djL = Questie, QuestieLoader; Questie, QuestieLoader = nil, nil   -- Questie has nothing on this quest
+table.insert(log2,{title="An Ancient Grudge",questID=96395})
+ev(f,"QUEST_LOG_UPDATE"); flush()
+local ag=QuestMobTrackerDB.quests["An Ancient Grudge"]
+check("the boss its objective names is a known source", ag and ag.known and ag.known["Faldrim Anvilmar"] and not ag.known["Plunder"])
+check("its dungeon is named", ns.DJDungeon(96395)=="Hall of Thanes" and ns.DJDungeon(70)==nil)
+check("it opens on the quest's page in DungeonJournal", ns.DJOpen(96395) and djOpened and djOpened.kind=="quest"
+  and djOpened.dungeonName=="Hall of Thanes" and djOpened.questIndex==1)
+QuestMobTrackerDB.dungeonJournal=false; ev(f,"QUEST_LOG_UPDATE"); flush()
+check("with Use DungeonJournal off, none of it", ag and not ag.known and ns.DJDungeon(96395)==nil and not ns.DJOpen(96395))
+QuestMobTrackerDB.dungeonJournal=nil; ForeverDungeonJournal_NS=nil; table.remove(log2); Questie, QuestieLoader = djQ, djL
 if #failures > 0 then error(#failures .. " check(s) failed") end
 realprint("all checks passed")
 ''')
