@@ -1063,6 +1063,12 @@ check("the boss its objective names is a known source", ag and ag.known and ag.k
 check("its dungeon is named", ns.DJDungeon(96395)=="Hall of Thanes" and ns.DJDungeon(70)==nil)
 check("it opens on the quest's page in DungeonJournal", ns.DJOpen(96395) and djOpened and djOpened.kind=="quest"
   and djOpened.dungeonName=="Hall of Thanes" and djOpened.questIndex==1)
+djOpened=nil
+local djPicked=ns.picked; ns.picked=ag
+local djCtrl=IsControlKeyDown; IsControlKeyDown=function() return true end
+ns.ui.titleBtn._s.OnClick(ns.ui.titleBtn,"LeftButton")
+check("Ctrl-clicking the window's title opens it too", djOpened and djOpened.dungeonName=="Hall of Thanes")
+IsControlKeyDown=djCtrl; ns.picked=djPicked
 QuestMobTrackerDB.dungeonJournal=false; ev(f,"QUEST_LOG_UPDATE"); flush()
 check("with Use DungeonJournal off, none of it", ag and not ag.known and ns.DJDungeon(96395)==nil and not ns.DJOpen(96395))
 QuestMobTrackerDB.dungeonJournal=nil; ForeverDungeonJournal_NS=nil; table.remove(log2); Questie, QuestieLoader = djQ, djL

@@ -163,8 +163,8 @@ ns.OpenConfig = function()
     end
     Tip(djCb, "Use DungeonJournal",
         "With the DungeonJournal addon: names the dungeon of a dungeon quest, lists the bosses its objective names "
-        .. "as sources when Questie doesn't know the quest's mobs, and Ctrl-clicking the quest on the level bar "
-        .. "opens it in DungeonJournal.", true)
+        .. "as sources when Questie doesn't know the quest's mobs, and Ctrl-clicking the quest's title or its part of the "
+        .. "level bar opens it in DungeonJournal.", true)
     zoneCb:SetScript("OnShow", UpdateQuestieChecks)   -- Questie's setting may have changed in its own options
     UpdateQuestieChecks()
 

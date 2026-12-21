@@ -8,7 +8,7 @@ A WoW Forever addon that tracks the quest you're working on: which mobs (or worl
 
 Install it from [CurseForge](https://www.curseforge.com/wow/addons/quest-mob-tracker), or copy this folder to `World of Warcraft\_forever_\Interface\AddOns\QuestMobTracker\`.
 
-Questie is optional. If installed, its database is used to list the mobs and objects for each quest, and to show where a quest is handed in. Auctionator is optional too, for item values in the tooltips. So is DungeonJournal: for a dungeon quest it names the dungeon (in the quest's bar tooltip and the window's footer), lists the bosses the quest's objective names as sources when Questie doesn't know its mobs (as for many of Forever's new dungeons), and Ctrl-clicking the quest's part of the level bar opens it in DungeonJournal. Turn "Use DungeonJournal" off in settings to leave it out.
+Questie is optional. If installed, its database is used to list the mobs and objects for each quest, and to show where a quest is handed in. Auctionator is optional too, for item values in the tooltips. So is DungeonJournal: for a dungeon quest it names the dungeon (in the quest's bar tooltip and the window's footer), lists the bosses the quest's objective names as sources when Questie doesn't know its mobs (as for many of Forever's new dungeons), and Ctrl-clicking the quest's title in the window, or its part of the level bar, opens it in DungeonJournal. Turn "Use DungeonJournal" off in settings to leave it out.
 
 ## What it shows
 

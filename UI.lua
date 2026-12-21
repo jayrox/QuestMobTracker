@@ -191,6 +191,36 @@ local function BuildUI()
     ns.ui.title:SetPoint("LEFT", ns.ui.icon, "RIGHT", 8, 0)
     ns.ui.title:SetWidth(W - 150)
     ns.ui.title:SetTextColor(ACCENT[1], ACCENT[2], ACCENT[3])
+    -- over the icon and title: Ctrl-click opens the quest in DungeonJournal (the level bar has no quest parts at max
+    -- level without a faction on it). Dragging still moves the window.
+    local titleBtn = CreateFrame("Button", nil, ns.ui)
+    titleBtn:SetPoint("TOPLEFT", ns.ui.icon, "TOPLEFT", 0, 0)
+    titleBtn:SetPoint("BOTTOMRIGHT", ns.ui.icon, "BOTTOMRIGHT", W - 150 + 8, 0)
+    titleBtn:RegisterForDrag("LeftButton")
+    titleBtn:SetScript("OnDragStart", function() if not ns.db.locked then ns.ui:StartMoving() end end)
+    titleBtn:SetScript("OnDragStop", function()
+        ns.ui:StopMovingOrSizing()
+        local p, _, rp, x, y = ns.ui:GetPoint()
+        ns.db.pos = { p, rp, x, y }
+    end)
+    local function TitleDungeon()
+        local s = ns.picked
+        return s and s.questId and ns.DJDungeon and ns.DJDungeon(s.questId), s
+    end
+    titleBtn:SetScript("OnClick", function()
+        local dungeon, s = TitleDungeon()
+        if dungeon and IsControlKeyDown and IsControlKeyDown() then ns.DJOpen(s.questId) end
+    end)
+    titleBtn:SetScript("OnEnter", function(self)
+        local dungeon = TitleDungeon()
+        if not dungeon then return end
+        GameTooltip:SetOwner(self, "ANCHOR_BOTTOM")
+        GameTooltip:AddLine(dungeon)
+        GameTooltip:AddLine("Ctrl-click to open it in DungeonJournal", 0.7, 0.7, 0.7)
+        GameTooltip:Show()
+    end)
+    titleBtn:SetScript("OnLeave", function() GameTooltip:Hide() end)
+    ns.ui.titleBtn = titleBtn
     -- close button, then the gear to its left, the pin star to its left, then the timer
     ns.ui.close = CreateFrame("Button", nil, ns.ui, "UIPanelCloseButton")
     ns.ui.close:SetPoint("TOPRIGHT", 2, 0)

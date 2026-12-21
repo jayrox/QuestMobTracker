@@ -2,6 +2,10 @@
 
 Versions follow [Semantic Versioning](https://semver.org): MAJOR.MINOR.PATCH.
 
+## 0.4.81
+
+- Ctrl-clicking the quest's title in the window opens it in DungeonJournal, for when the level bar has no quest parts (at max level with no faction on the bar).
+
 ## 0.4.80
 
 - Optional DungeonJournal support ("Use DungeonJournal" in settings): dungeon quests show their dungeon, the bosses a quest's objective names count as sources when Questie doesn't know its mobs, and Ctrl-clicking a quest on the level bar opens it in DungeonJournal.
