@@ -63,6 +63,25 @@ local function QuestieWorkHere(questId, complete, zoneId)
     return false
 end
 
+-- whether a quest has work in the zone you're in: filed under it in the quest log, its DungeonJournal dungeon, or
+-- (Questie) an open objective there. Unknown zone: true. Questie's answer is kept a few seconds per quest and zone.
+local hereCache = {}
+local function QuestHere(questId, questZone)
+    local zone = GetRealZoneText and GetRealZoneText()
+    if not zone or zone == "" or questZone == zone then return true end
+    if questId and ns.DJDungeon and ns.DJDungeon(questId) == zone then return true end
+    if not questId or not QuestieLoader or not QuestieLoader.ImportModule then return false end
+    local ok, zoneId = pcall(function() return QuestieLoader:ImportModule("QuestiePlayer"):GetCurrentZoneId() end)
+    if not ok or not zoneId or zoneId == 0 then return false end
+    local key, now = questId .. ":" .. zoneId, GetTime()
+    local c = hereCache[key]
+    if c and now - c.at < 3 then return c.here end
+    local ok2, here = pcall(QuestieWorkHere, questId, false, zoneId)
+    here = ok2 and here and true or false
+    hereCache[key] = { here = here, at = now }
+    return here
+end
+
 -- the quests in the log that Questie's zone filter would keep in the zone you're in: filed under it, or with work there
 local function QuestsHere()
     local out = {}
@@ -531,6 +550,7 @@ function zt.EndRun(msg)
 end
 
 -- for the addon's other files
+ns.QuestHere = QuestHere
 ns.SuperTrackedId, ns.QuestieProfile, ns.QuestieZoneOnly, ns.zt, ns.ZoneDebug = SuperTrackedId, QuestieProfile, QuestieZoneOnly, zt, ZoneDebug
 ns.Pinned, ns.SetPinned, ns.PinScan, ns.TrackPinned = Pinned, SetPinned, PinScan, TrackPinned
 ns.PauseInEmptyZones, ns.UpdateZone, ns.UpdateZoneSoon, ns.SetQuestieZoneOnly = PauseInEmptyZones, UpdateZone, UpdateZoneSoon, SetQuestieZoneOnly

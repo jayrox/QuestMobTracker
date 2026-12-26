@@ -10,7 +10,9 @@ local WHITE = "Interface\\Buttons\\WHITE8X8"
 local ACCENT = { 1.0, 0.72, 0.25 }
 local W, PAD, MAX_MOBS, MAX_OBJ = 372, 12, 5, 5
 ns.scrollOffset, ns.scrollTitle = 0, nil   -- source list scroll position
-local OBJ_H = 14
+local OBJ_H = 20   -- an objective line and the thin progress bar under it
+local TILE_H = 22
+local CARD_TOP = 40 + TILE_H + 8   -- the objectives card's top, under the tiles
 
 -- red -> orange -> yellow -> green, the tracker's quest-difficulty colors; green only when complete
 local PROGRESS_STOPS = { { 1, 0.20, 0.20 }, { 1, 0.50, 0.15 }, { 1, 0.82, 0.10 }, { 0.40, 1, 0.40 } }
@@ -179,8 +181,9 @@ local function BuildUI()
 
     -- accent line along the top
     local line = ns.ui:CreateTexture(nil, "ARTWORK")
+    ns.ui.accent = line   -- in the shown quest's progress colour (Refresh)
     line:SetColorTexture(ACCENT[1], ACCENT[2], ACCENT[3], 1)
-    line:SetPoint("TOPLEFT", 0, 0); line:SetPoint("TOPRIGHT", 0, 0); line:SetHeight(2)
+    line:SetPoint("TOPLEFT", 0, 0); line:SetPoint("TOPRIGHT", 0, 0); line:SetHeight(3)
 
     -- header
     ns.ui.icon = ns.ui:CreateTexture(nil, "ARTWORK")
@@ -303,32 +306,53 @@ local function BuildUI()
     end)
     ns.ui.gear:SetScript("OnLeave", function() GameTooltip:Hide() end)
 
-    -- stat tiles
-    local labels = { "Kills", "Drops", "XP", "Gold" }
+    -- stat tiles: four slim boxes, one line each ("108 kills 54/hr"); the rate shows when it fits (Refresh), and
+    -- every tile's tooltip has it
+    local labels = { "kills", "drops", "xp", "" }
     local tw = (W - PAD * 2 - 6 * 3) / 4
     ns.ui.tiles = {}
     for i, label in ipairs(labels) do
-        local t = Panel(ns.ui, tw, 54)
-        t:SetPoint("TOPLEFT", PAD + (i - 1) * (tw + 6), -42)
-        t.label = Text(t, "GameFontNormalSmall"); t.label:SetPoint("TOPLEFT", 8, -7)
+        local t = Panel(ns.ui, tw, TILE_H)
+        t:SetPoint("TOPLEFT", PAD + (i - 1) * (tw + 6), -40)
+        t.value = Text(t, "GameFontHighlight"); t.value:SetPoint("LEFT", 7, 0)
+        t.label = Text(t, "GameFontNormalSmall"); t.label:SetPoint("LEFT", t.value, "RIGHT", 4, 0)
         t.label:SetTextColor(0.62, 0.64, 0.7); t.label:SetText(label)
-        t.value = Text(t, "GameFontHighlightLarge"); t.value:SetPoint("TOPLEFT", 8, -20)
-        t.sub = Text(t, "GameFontNormalSmall"); t.sub:SetPoint("BOTTOMLEFT", 8, 6)
-        t.sub:SetTextColor(0.5, 0.52, 0.58)
+        t.sub = Text(t, "GameFontNormalSmall"); t.sub:SetPoint("LEFT", t.label, "RIGHT", 4, 0)
+        t.sub:SetTextColor(0.45, 0.47, 0.53)
+        t.w = tw
         ns.ui.tiles[i] = t
     end
+    -- Kills tile tooltip: the count and the rate, which may not fit on the tile
+    ns.ui.tiles[1]:EnableMouse(true)
+    ns.ui.tiles[1]:SetScript("OnEnter", function(self)
+        if not ns.picked then return end
+        GameTooltip:SetOwner(self, "ANCHOR_BOTTOM")
+        GameTooltip:AddLine(ns.picked.fishing and "Catches" or "Kills", 1, 0.82, 0)
+        GameTooltip:AddDoubleLine("So far", tostring(self.qmtCount or 0), 1, 1, 1, 1, 1, 1)
+        GameTooltip:AddDoubleLine("Per hour", string.format("%d", self.qmtPerHr or 0), 0.7, 0.7, 0.7, 0.7, 0.7, 0.7)
+        GameTooltip:Show()
+    end)
+    ns.ui.tiles[1]:SetScript("OnLeave", function() GameTooltip:Hide() end)
     -- Drops tile tooltip: what we saw drop vs what the quest log says
     ns.ui.tiles[2]:EnableMouse(true)
     ns.ui.tiles[2]:SetScript("OnEnter", function(self)
         local s = ns.picked
-        if not s or not self.qmtLog then return end
+        if not s then return end
         GameTooltip:SetOwner(self, "ANCHOR_BOTTOM")
+        if not self.qmtLog or self.qmtLog == 0 and (self.qmtTracked or 0) == 0 then
+            GameTooltip:AddLine("Drops", 1, 0.82, 0)
+            GameTooltip:AddDoubleLine("So far", tostring(self.qmtDrops or 0), 1, 1, 1, 1, 1, 1)
+            if self.qmtRate then GameTooltip:AddDoubleLine("Drop rate", self.qmtRate, 0.7, 0.7, 0.7, 0.7, 0.7, 0.7) end
+            GameTooltip:Show()
+            return
+        end
         GameTooltip:AddLine("Quest items", 1, 0.82, 0)
         GameTooltip:AddDoubleLine("In quest log", tostring(self.qmtLog), 1, 1, 1, 1, 1, 1)
         GameTooltip:AddDoubleLine("Seen dropping", tostring(self.qmtTracked or 0), 1, 1, 1, 1, 1, 1)
         if self.qmtLog > (self.qmtTracked or 0) then
             GameTooltip:AddLine((self.qmtLog - self.qmtTracked) .. " picked up before tracking or from an unseen source", 0.6, 0.6, 0.6, true)
         end
+        if self.qmtRate then GameTooltip:AddDoubleLine("Drop rate", self.qmtRate, 0.7, 0.7, 0.7, 0.7, 0.7, 0.7) end
         GameTooltip:Show()
     end)
     ns.ui.tiles[2]:SetScript("OnLeave", function() GameTooltip:Hide() end)
@@ -407,7 +431,7 @@ local function BuildUI()
 
     -- latest find card
     ns.ui.card = Panel(ns.ui, W - PAD * 2, 46, 0.08)
-    ns.ui.card:SetPoint("TOPLEFT", PAD, -104)
+    ns.ui.card:SetPoint("TOPLEFT", PAD, -CARD_TOP)
     local bar = ns.ui.card:CreateTexture(nil, "ARTWORK")
     ns.ui.cardBar = bar   -- gold; green once the quest is complete (set in Refresh)
     bar:SetColorTexture(ACCENT[1], ACCENT[2], ACCENT[3], 1)
@@ -439,11 +463,19 @@ local function BuildUI()
     ns.ui.cardTimer:Hide()
 
     -- objective list (inside the card, above the latest line; positioned in Refresh)
-    ns.ui.objFS = {}
+    ns.ui.objFS, ns.ui.objBar = {}, {}
     for i = 1, MAX_OBJ do
         local fs = Text(ns.ui.card, "GameFontHighlightSmall")
         fs:SetWidth(W - PAD * 2 - 24)
         ns.ui.objFS[i] = fs
+        -- a thin bar under the line, filled in the objective's progress colour (Refresh)
+        local track = ns.ui.card:CreateTexture(nil, "ARTWORK")
+        track:SetColorTexture(1, 1, 1, 0.08)
+        track:SetPoint("TOPLEFT", fs, "BOTTOMLEFT", 0, -2); track:SetSize(W - PAD * 2 - 24, 3)
+        local fill = ns.ui.card:CreateTexture(nil, "OVERLAY")
+        fill:SetPoint("TOPLEFT", track, "TOPLEFT", 0, 0); fill:SetHeight(3)
+        track:Hide(); fill:Hide()
+        ns.ui.objBar[i] = { track = track, fill = fill }
     end
 
     -- mob table (columns are offsets from the left of the row)
@@ -464,7 +496,7 @@ local function BuildUI()
     end
     ns.ui.headRow = CreateFrame("Frame", nil, ns.ui)
     ns.ui.headRow:SetSize(W - PAD * 2, ROW_H)
-    ns.ui.headRow:SetPoint("TOPLEFT", PAD, -158)
+    ns.ui.headRow:SetPoint("TOPLEFT", PAD, -(CARD_TOP + 54))
     Cols(ns.ui.headRow, true)
     ns.ui.headRow.name:SetText("Source"); ns.ui.headRow.name:SetTextColor(0.62, 0.64, 0.7)
     for k, label in pairs({ kills = "Kills", drops = "Drops", xp = "XP", gold = "Gold" }) do
@@ -522,7 +554,7 @@ local function BuildUI()
         end)
         r:SetScript("OnLeave", function() GameTooltip:Hide() end)
         r:SetSize(W - PAD * 2, ROW_H)
-        r:SetPoint("TOPLEFT", PAD, -158 - ROW_H * i)
+        r:SetPoint("TOPLEFT", PAD, -(CARD_TOP + 54) - ROW_H * i)
         Cols(r, false)
         ns.ui.rows[i] = r
     end
@@ -578,10 +610,13 @@ local function BuildUI()
         local rep = ns.barRepShown   -- max level: the faction shown as the experience bar
         if rep then xp, mx = rep.value - rep.min, rep.max - rep.min end
         -- max level with no faction on the bar: nothing to fill it with, so say how to pick one
-        local noFaction = not rep and ns.AtMaxLevel and ns.AtMaxLevel()
-        if not noFaction and (not mx or mx <= 0) then return end
+        local chain = ns.barChain   -- max level, the shown quest in a chain: the bar shows that instead
+        local noFaction = not rep and not chain and ns.AtMaxLevel and ns.AtMaxLevel()
+        if not noFaction and not chain and (not mx or mx <= 0) then return end
         AnchorBeside(self)
-        if noFaction then
+        if chain then
+            GameTooltip:AddLine("Quest chain: " .. chain[#chain].title, 1, 0.82, 0)
+        elseif noFaction then
             GameTooltip:AddLine("No reputation on the bar", 1, 0.82, 0)
             GameTooltip:AddLine("At max level the bar can follow a faction: open the reputation window, pick one and "
                 .. "tick \"Show as Experience Bar\".", 1, 1, 1, true)
@@ -629,7 +664,7 @@ local function BuildUI()
         GameTooltip:AddLine(" ")
         GameTooltip:AddLine("This session (quest related)", 1, 0.82, 0)
         GameTooltip:AddDoubleLine("Quests completed", string.format("%d (%d turned in)", ns.completeCount + login.turnedIn, login.turnedIn), 0.7, 0.7, 0.7, 1, 1, 1)
-        if not (ns.barRepShown or noFaction) then   -- at max level there's no XP to earn: reputation and gold only
+        if not (ns.barRepShown or noFaction or chain) then   -- at max level there's no XP to earn: reputation and gold only
             GameTooltip:AddDoubleLine("XP earned", tostring(login.xp), 0.7, 0.7, 0.7, 1, 1, 1)
         end
         GameTooltip:AddDoubleLine("Gold earned", CoinText(login.copper), 0.7, 0.7, 0.7, 1, 1, 1)
@@ -732,6 +767,25 @@ local function BuildUI()
         local api = Questie and Questie.API
         return api and api.isReady and type(api[fn]) == "function" and api[fn] or nil
     end
+    -- Questie's Journey window, opened on one quest the way its own links do it (not Questie's public API, so
+    -- checked each time, and listed by /qmt questie). Nil without it.
+    local function Journey()
+        if not (QuestieLoader and QuestieLoader.ImportModule) then return nil end
+        local ok, j, w = pcall(function()
+            return QuestieLoader:ImportModule("QuestieJourney"), QuestieLoader:ImportModule("JourneyWindow")
+        end)
+        if ok and type(j) == "table" and type(w) == "table" and type(j.OpenTab) == "function"
+            and type(w.OpenLink) == "function" then return j, w end
+    end
+    ns.CanOpenJourney = function() return Journey() ~= nil end
+    -- false when it couldn't (no Journey, Questie still loading, in combat: Questie says why)
+    ns.OpenInJourney = function(questId)
+        local j, w = Journey()
+        if not (j and questId) then return false end
+        local ok, shown = pcall(j.OpenTab, "quests")
+        if not (ok and shown) then return false end
+        return (pcall(w.OpenLink, "quest", questId))
+    end
     ns.QuestieFocusId = function()
         local ok, id = pcall(function() return Questie.db.char.TrackerFocus end)
         return ok and type(id) == "number" and id or nil
@@ -817,11 +871,52 @@ local function BuildUI()
             if QuestLog_Update then pcall(QuestLog_Update) end
         end
     end
+    -- a step of the chain the bar shows: the chain, step by step, with this step pointed out. Your step lists its
+    -- quests when there are several side by side, each with how far along it is.
+    local TICK = "|TInterface\\RaidFrame\\ReadyCheck-Ready:12|t "
+    local function ShowChainTooltip(self, g)
+        local steps, at = g.chain, g.at
+        AnchorBeside(self)
+        GameTooltip:AddLine(steps[#steps].title, 1, 0.82, 0)
+        GameTooltip:AddLine(string.format("Quest chain: step %d of %d", at, #steps), 0.62, 0.64, 0.7)
+        GameTooltip:AddLine(" ")
+        local function Line(text, v, pointed, indent)
+            local mark = (pointed and "> " or "   ") .. (indent and "   " or "")
+            if v == true then
+                GameTooltip:AddLine(mark .. TICK .. text, 0.4, 0.9, 0.5)
+            elseif type(v) == "number" then
+                local r, gr, b = QuestBarRGB(v)
+                GameTooltip:AddDoubleLine(mark .. text, v >= 1 and "ready" or string.format("%d%%", math.floor(v * 100 + 0.5)), 1, 1, 1, r, gr, b)
+            else
+                GameTooltip:AddLine(mark .. text, 0.5, 0.52, 0.58)
+            end
+        end
+        for i, st in ipairs(steps) do
+            if i == at and #st.quests > 1 then
+                Line(st.title, nil, false)
+                for _, q in ipairs(st.quests) do Line(q.title, g.status[q.id], g.questId == q.id, true) end
+            elseif i == at then
+                Line(st.title, g.status[st.quests[1].id] or 0, g.step == i)
+            else
+                Line(st.title, i < at or nil, g.step == i)
+            end
+        end
+        GameTooltip:AddLine(" ")
+        if g.step == at and type(g.status[g.questId]) == "number" then
+            GameTooltip:AddLine("Alt-click to focus it, right-click to open it in the quest log", 0.5, 0.52, 0.58, true)
+        elseif ns.CanOpenJourney and ns.CanOpenJourney() then
+            local q = g.step == at and g.title or steps[g.step].quests[1].title
+            GameTooltip:AddLine("Right-click to open " .. q .. " in Questie's Journey", 0.5, 0.52, 0.58, true)
+        end
+        GameTooltip:AddLine("Hold Shift for the session totals", 0.5, 0.52, 0.58)
+        GameTooltip:Show()
+    end
     -- over a quest's part: its details; elsewhere, or with Shift held, the level tooltip
     local function ShowBarTooltip(self)
         local _, g
         if not IsShiftKeyDown() then _, g = SegmentAt(self) end
-        if g then ShowSegmentTooltip(self, g) else ShowXPTooltip(self) end
+        if g and g.chain then ShowChainTooltip(self, g)
+        elseif g then ShowSegmentTooltip(self, g) else ShowXPTooltip(self) end
     end
     ns.ui.xpBar:SetScript("OnEnter", function(self)
         self.qmtHover, self.qmtShift = true, IsShiftKeyDown() and true or false
@@ -844,7 +939,8 @@ local function BuildUI()
     ns.ui.xpBar:SetScript("OnMouseUp", function(self, button)
         if button == "RightButton" then   -- right-click a quest's share to open it in the quest log
             local _, g = SegmentAt(self)
-            if g then OpenQuestInLog(g.questId) end
+            if g and (not g.chain or type(g.status[g.questId]) == "number") then OpenQuestInLog(g.questId)
+            elseif g and ns.OpenInJourney then ns.OpenInJourney(g.questId) end   -- a chain quest not in the log: Questie's Journey
             return
         end
         if button == "LeftButton" and IsControlKeyDown and IsControlKeyDown() then   -- Ctrl-click: DungeonJournal
@@ -854,6 +950,7 @@ local function BuildUI()
         end
         if button ~= "LeftButton" or not (IsAltKeyDown and IsAltKeyDown()) then return end
         local _, g = SegmentAt(self)
+        if g and g.chain and not g.shown and type(g.status[g.questId]) ~= "number" then return end   -- not in the log: nothing to focus
         if g and not g.shown then
             FocusQuest(g.title)
             self.qmtSeg = nil   -- redraw the tooltip on the next frame
@@ -878,7 +975,21 @@ local function QuestMobNames(s)
     if s.known then for name in pairs(s.known) do set[name] = true end end
     if s.knownObjs then for name in pairs(s.knownObjs) do set[name] = true end end
     for name in pairs(set) do names[#names + 1] = name end
+    -- the sources still needed: those for objectives not yet done (Questie says which serve which; a creature
+    -- objective is its own source). The rest stay listed, after them.
+    local needed, src = {}, ns.QuestieObjSources and ns.QuestieObjSources(s.questId)
+    local anyDone = false
+    for _, o in ipairs(s.objectives or {}) do
+        local have, need = (o.text or ""):match("(%d+)/(%d+)")
+        if have and tonumber(have) >= tonumber(need) then anyDone = true
+        else
+            if o.type == "monster" then needed[o.name] = true end
+            for n in pairs(src and src[o.name] or {}) do needed[n] = true end
+        end
+    end
+    if not anyDone or not next(needed) then needed = nil end   -- nothing to tell apart
     table.sort(names, function(a, b)
+        if needed and (needed[a] or false) ~= (needed[b] or false) then return needed[a] or false end
         -- most drops first, then most kills
         local ma, mb = s.mobs[a] or {}, s.mobs[b] or {}
         local ia, ib = ma.items or 0, mb.items or 0
@@ -895,5 +1006,6 @@ end
 -- for the addon's other files
 ns.BuildUI, ns.QuestMobNames, ns.WHITE, ns.ACCENT, ns.W = BuildUI, QuestMobNames, WHITE, ACCENT, W
 ns.PAD, ns.MAX_MOBS, ns.MAX_OBJ, ns.OBJ_H, ns.PROGRESS_STOPS = PAD, MAX_MOBS, MAX_OBJ, OBJ_H, PROGRESS_STOPS
+ns.ProgressRGB, ns.CARD_TOP = ProgressRGB, CARD_TOP
 ns.ProgressColor, ns.QuestBarRGB, ns.ROW_H, ns.ObjectIcon, ns.ShortMoney = ProgressColor, QuestBarRGB, ROW_H, ObjectIcon, ShortMoney
 ns.Ago, ns.FactionStandings, ns.Text, ns.StandingColor = Ago, FactionStandings, Text, StandingColor

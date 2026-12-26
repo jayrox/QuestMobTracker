@@ -22,7 +22,7 @@ local config
 ns.OpenConfig = function()
     if config then config:SetShown(not config:IsShown()); return end
     config = CreateFrame("Frame", "QMTConfig", UIParent, BackdropTemplateMixin and "BackdropTemplate" or nil)
-    config:SetSize(300, 486)
+    config:SetSize(300, 690)
     config:SetPoint("CENTER")
     config:SetFrameStrata("DIALOG")
     config:SetMovable(true); config:EnableMouse(true); config:SetClampedToScreen(true)
@@ -165,6 +165,107 @@ ns.OpenConfig = function()
         "With the DungeonJournal addon: names the dungeon of a dungeon quest, lists the bosses its objective names "
         .. "as sources when Questie doesn't know the quest's mobs, and Ctrl-clicking the quest's title or its part of the "
         .. "level bar opens it in DungeonJournal.", true)
+    -- the mob bar's options; MobBar.lua refuses some in combat, so the box goes back to what it was
+    local function BarCheck(name, key, label, y, tip)
+        local cb
+        cb = Check(name, label, y, function() return ns.MobBarOption and ns.MobBarOption(key) end,
+            function(v) if ns.MobBarOption and not ns.MobBarOption(key, v) then cb:SetChecked(not v) end end)
+        Tip(cb, label, tip, true)
+    end
+    BarCheck("MobBarShown", "shown", "Show the mob bar", -420,
+        "A button for each mob the shown quest still needs, where those mobs are. Also /qmt bar.")
+    BarCheck("MobBarLocked", "locked", "Lock the mob bar", -448,
+        "Unlocked, the bar has a gold grip on its left: drag it to move the bar. /qmt bar reset moves it back.")
+    BarCheck("MobBarMarks", "marks", "Mob bar: mark what it targets", -476,
+        "Clicking a mob bar button puts that slot's raid marker on the mob, and right-click goes back to your target. "
+        .. "Off, both clicks only target. Also /qmt bar mark.")
+    -- a menu of choices (the game's menu where there is one, else each click picks the next)
+    local function Pick(owner, title, list, get, set, after)
+        if MenuUtil and MenuUtil.CreateContextMenu then
+            MenuUtil.CreateContextMenu(owner, function(_, root)
+                root:CreateTitle(title)
+                for _, c in ipairs(list) do
+                    root:CreateRadio(c[2], function() return get() == c[1] end,
+                        function() if set(c[1]) ~= false then after() end end)
+                end
+            end)
+        else
+            local at = 1
+            for k, c in ipairs(list) do if get() == c[1] then at = k end end
+            if set(list[at % #list + 1][1]) ~= false then after() end
+        end
+    end
+
+    -- the ping Alt-click and middle-click send
+    local pingLabel = Text(config, "GameFontHighlight")
+    pingLabel:SetPoint("TOPLEFT", 20, -512); pingLabel:SetText("Mob bar ping")
+    local pingBtn = CreateFrame("Button", "QMTConfigMobBarPing", config, "UIPanelButtonTemplate")
+    pingBtn:SetSize(150, 22); pingBtn:SetPoint("TOPRIGHT", -18, -508)
+    local function PingText()
+        local cur = ns.MobBarPing and ns.MobBarPing() or "attack"
+        for _, c in ipairs(ns.MOB_BAR_PINGS or {}) do if c[1] == cur then pingBtn:SetText(c[2]) return end end
+        pingBtn:SetText(cur)
+    end
+    pingBtn:SetScript("OnClick", function(self)
+        if not ns.MobBarPing then return end
+        Pick(self, "Ping on Alt-click", ns.MOB_BAR_PINGS, ns.MobBarPing, ns.MobBarPing, PingText)
+    end)
+    pingBtn:SetScript("OnShow", PingText)
+    PingText()
+    Tip(pingBtn, "Mob bar ping",
+        "Alt-click or middle-click a mob bar button to target and mark the mob, then ping it for your party. "
+        .. "The ping shows on the minimap too. Also /qmt bar ping <type>.", true)
+
+    -- each slot's raid marker
+    local mkLabel = Text(config, "GameFontHighlight")
+    mkLabel:SetPoint("TOPLEFT", 20, -544); mkLabel:SetText("Mob bar markers, by slot")
+    local markerList = { { 0, "None" } }
+    for idx = 8, 1, -1 do
+        markerList[#markerList + 1] = { idx, "|T" .. (ns.MOB_BAR_MARKER_TEX or "") .. idx .. ":14|t "
+            .. ((ns.MOB_BAR_MARKER_NAMES or {})[idx] or idx) }
+    end
+    local slots = {}
+    local function SlotIcons()
+        for i, b in ipairs(slots) do
+            local mk = ns.MobBarMarker and ns.MobBarMarker(i) or 0
+            if mk ~= 0 then b.icon:SetTexture(ns.MOB_BAR_MARKER_TEX .. mk); b.none:Hide()
+            else b.icon:SetTexture(nil); b.none:Show() end
+        end
+    end
+    for i = 1, 8 do
+        local b = CreateFrame("Button", "QMTConfigMobBarMarker" .. i, config, BackdropTemplateMixin and "BackdropTemplate" or nil)
+        b:SetSize(28, 28); b:SetPoint("TOPLEFT", 18 + (i - 1) * 33, -564)
+        if b.SetBackdrop then
+            b:SetBackdrop({ bgFile = WHITE, edgeFile = WHITE, edgeSize = 1 })
+            b:SetBackdropColor(0, 0, 0, 0.5); b:SetBackdropBorderColor(0.3, 0.3, 0.35, 1)
+        end
+        b.icon = b:CreateTexture(nil, "ARTWORK"); b.icon:SetPoint("TOPLEFT", 4, -4); b.icon:SetPoint("BOTTOMRIGHT", -4, 4)
+        b.none = Text(b, "GameFontDisableSmall"); b.none:SetPoint("CENTER"); b.none:SetText("-")
+        local num = Text(b, "NumberFontNormalSmallGray"); num:SetPoint("BOTTOMRIGHT", -1, 1); num:SetText(i)
+        local hl = b:CreateTexture(nil, "HIGHLIGHT"); hl:SetAllPoints(); hl:SetColorTexture(1, 1, 1, 0.15)
+        b:SetScript("OnClick", function(self)
+            if not ns.MobBarMarker then return end
+            Pick(self, "Slot " .. i .. " marker", markerList, function() return ns.MobBarMarker(i) end,
+                function(v) return ns.MobBarMarker(i, v) end, SlotIcons)
+        end)
+        Tip(b, "Mob bar slot " .. i, "The raid marker this slot puts on its mob. Picking one another slot has swaps the two, "
+            .. "unless \"slots can share a marker\" is on. /qmt bar reset puts back skull, cross, square and on.", true)
+        slots[i] = b
+    end
+    slots[1]:SetScript("OnShow", SlotIcons)
+    SlotIcons()
+    local shareCb
+    shareCb = Check("MobBarShare", "Mob bar: slots can share a marker", -598,
+        function() return ns.MobBarOption and ns.MobBarOption("share") end,
+        function(v)
+            if ns.MobBarOption and not ns.MobBarOption("share", v) then shareCb:SetChecked(not v) return end
+            SlotIcons()
+        end)
+    Tip(shareCb, "Mob bar: slots can share a marker",
+        "Off, each marker is on one slot: picking one another slot has swaps the two. On, slots can share one, "
+        .. "such as a cross on every slot: a marker is only on one mob at a time, so clicking another slot with it "
+        .. "moves it there. Turning this off keeps each marker on its first slot and gives the others unused markers.", true)
+
     zoneCb:SetScript("OnShow", UpdateQuestieChecks)   -- Questie's setting may have changed in its own options
     UpdateQuestieChecks()
 
@@ -303,6 +404,9 @@ SlashCmdList["QMT"] = function(input)
         ns.db.hidden = true; ns.ui:Hide()
     elseif cmd == "debug" then
         Debug()
+        if ns.QuestieStatus then print_(ns.QuestieStatus()) end
+    elseif cmd == "questie" then
+        if ns.QuestieCommand then ns.QuestieCommand() end
     elseif cmd == "zonedebug" then
         ZoneDebug()
     elseif cmd == "party" then
@@ -410,6 +514,8 @@ SlashCmdList["QMT"] = function(input)
             print_(ns.db.focus and ("Focused quest matching '" .. name .. "'.") or "Auto-picking the quest you're working on.")
         end
         if ns.Refresh then ns.Refresh() end
+    elseif cmd == "bar" then
+        if ns.MobBarCommand then ns.MobBarCommand((input or ""):match("^%S*%s*(.*)$")) end
     elseif cmd == "history" then
         if #ns.db.history == 0 then print_("No finished quests yet.") end
         for _, s in ipairs(ns.db.history) do
@@ -421,7 +527,7 @@ SlashCmdList["QMT"] = function(input)
             print_(string.format("%s: %s, %d kills, %d xp, %s", s.title, FormatTime(s.elapsed), k, x, Money(c)))
         end
     else
-        print_("/qmt show | hide | config | focus [quest | id] | pin [quest | list | clear] | fresh | turnins | scale <n> | alpha <n> | reset | history | kills | debug | trace | party | partytest")
+        print_("/qmt show | hide | bar | config | focus [quest | id] | pin [quest | list | clear] | fresh | turnins | scale <n> | alpha <n> | reset | history | kills | debug | questie | trace | party | partytest")
     end
     ns.Refresh()
 end

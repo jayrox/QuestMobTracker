@@ -87,6 +87,171 @@ local function QuestieMobs(questId)
     return result, result2, result3, result4
 end
 
+-- Optional (Questie): which sources serve which objective, keyed by the objective's name as the quest log gives it
+-- (the item, or the creature): name -> { source name = true }. The source list puts the ones for unfinished objectives
+-- first. Cached in memory per quest.
+-- the quest chain a quest is part of, from Questie, as steps first to last. A step is one quest, or several done side
+-- by side (the three drakes of the Test of Skulls) when the quest after them needs them all (preQuestGroup). Returns
+-- the steps, each { title=, quests = { {id=, title=}, ... } }, and the index of the step the quest is in; nil when it
+-- isn't in a chain of three or more steps. The structure is kept per quest; who has done what is up to the caller.
+local chainCache, chainNext, chainNextFrom = {}, nil, nil
+local function ChainDB()
+    local DB = QuestieLoader:ImportModule("QuestieDB")
+    if not DB or not DB.QueryQuestSingle then return nil end
+    if type(DB.QuestPointers) == "table" and not next(DB.QuestPointers) then return nil end   -- not loaded yet
+    local okC, corr = pcall(QuestieLoader.ImportModule, QuestieLoader, "QuestieCorrections")
+    local hidden = okC and type(corr) == "table" and type(corr.hiddenQuests) == "table" and corr.hiddenQuests or {}
+    return DB, hidden
+end
+-- quests that name a quest as their prerequisite, for chains whose next step isn't recorded (built once, on demand)
+local function FollowersOf(DB, hidden, id)
+    -- built again if Questie's quest list is replaced (it's empty until its DB is ready)
+    if not chainNext or chainNextFrom ~= DB.QuestPointers then
+        chainNext, chainNextFrom = {}, DB.QuestPointers
+        for k, v in pairs(DB.QuestPointers or {}) do
+            local q = type(k) == "number" and k or v
+            if type(q) == "number" and not hidden[q] then
+                for _, field in ipairs({ "preQuestGroup", "preQuestSingle" }) do
+                    local pre = DB.QueryQuestSingle(q, field)
+                    for _, p in ipairs(type(pre) == "table" and pre or {}) do
+                        if type(p) == "number" then
+                            chainNext[p] = chainNext[p] or {}
+                            table.insert(chainNext[p], q)
+                        end
+                    end
+                end
+            end
+        end
+    end
+    return chainNext[id] or {}
+end
+local function ChainPart(DB, hidden, id)
+    local function Group(q)   -- prerequisites all needed, when there are several
+        local g = DB.QueryQuestSingle(q, "preQuestGroup")
+        if type(g) ~= "table" or #g < 2 then return nil end
+        for _, x in ipairs(g) do if type(x) ~= "number" then return nil end end
+        return g
+    end
+    local function Next(q)
+        local nextOf = DB.GetNextQuestInChain or function(x) return DB.QueryQuestSingle(x, "nextQuestInChain") end
+        local nx = nextOf(q)
+        if type(nx) == "number" and nx ~= 0 then return nx end
+        local f = FollowersOf(DB, hidden, q)
+        for _, x in ipairs(f) do local g = Group(x) if g then return x end end   -- joins a group back together first
+        return f[1]
+    end
+    local function Prev(q)
+        local g = Group(q)
+        if g then return g[1] end
+        local pre = DB.QueryQuestSingle(q, "preQuestSingle")
+        if type(pre) ~= "table" or #pre == 0 then return nil end
+        for _, p in ipairs(pre) do if DB.QueryQuestSingle(p, "nextQuestInChain") == q then return p end end
+        return type(pre[1]) == "number" and pre[1] or nil
+    end
+    -- the quests done side by side with q: the group the quest after it needs, if q is in it
+    local function StageOf(q)
+        local nx = Next(q)
+        local g = nx and Group(nx)
+        if g then for _, x in ipairs(g) do if x == q then return g, nx end end end
+        return { q }, nx
+    end
+    return StageOf, Prev
+end
+local function QuestChain(questId)
+    if not questId or not QuestieLoader or not QuestieLoader.ImportModule then return nil end
+    local c = chainCache[questId]
+    if c == nil then
+        local ok, out = pcall(function()
+            local DB, hidden = ChainDB()
+            if not DB then return nil end
+            local StageOf, Prev = ChainPart(DB, hidden, questId)
+            local seen, stages = {}, {}
+            local function Mark(st) for _, q in ipairs(st) do if seen[q] then return false end end
+                for _, q in ipairs(st) do seen[q] = true end return true end
+            local here, nx = StageOf(questId)
+            Mark(here)
+            local back, cur = {}, here
+            while #back < 50 do   -- back to the first step
+                local p = Prev(cur[1])
+                if not p then break end
+                local st = StageOf(p)
+                if not Mark(st) then break end
+                table.insert(back, 1, st)
+                cur = st
+            end
+            for _, st in ipairs(back) do stages[#stages + 1] = st end
+            stages[#stages + 1] = here
+            local at = #stages
+            while nx and #stages < 100 do   -- on to the last
+                local st, after = StageOf(nx)
+                if not Mark(st) then break end
+                stages[#stages + 1] = st
+                nx = after
+            end
+            local steps = {}
+            for i, st in ipairs(stages) do
+                local qs = {}
+                for j, q in ipairs(st) do
+                    local t = DB.QueryQuestSingle(q, "name")
+                    qs[j] = { id = q, title = type(t) == "string" and t or ("Quest " .. q) }
+                end
+                local title = qs[1].title
+                if #qs > 1 then   -- what the names share: "The Test of Skulls"
+                    title = title:match("^(.-),") or title
+                    for _, q in ipairs(qs) do if q.title:sub(1, #title) ~= title then title = qs[1].title break end end
+                end
+                steps[i] = { title = title, quests = qs }
+            end
+            return { steps = steps, at = at }
+        end)
+        if not ok or out == nil then return nil end   -- Questie not ready: ask again later
+        c = #out.steps >= 3 and out or false
+        chainCache[questId] = c
+    end
+    if not c then return nil end
+    return c.steps, c.at
+end
+
+local objSrcCache = {}
+local function QuestieObjSources(questId)
+    if not questId or not QuestieLoader or not QuestieLoader.ImportModule then return nil end
+    if objSrcCache[questId] ~= nil then return objSrcCache[questId] or nil end
+    local ok, out = pcall(function()
+        local DB = QuestieLoader:ImportModule("QuestieDB")
+        if not DB or not DB.QueryQuestSingle or not DB.QueryNPCSingle then return nil end
+        local objectives = DB.QueryQuestSingle(questId, "objectives")
+        if type(objectives) ~= "table" then return nil end
+        local t, any = {}, false
+        local function add(key, src)
+            if type(key) ~= "string" or type(src) ~= "string" then return end
+            t[key] = t[key] or {}; t[key][src] = true; any = true
+        end
+        local function npc(id) return id and DB.QueryNPCSingle(id, "name") end
+        for _, o in ipairs(objectives[1] or {}) do                              -- creatures to kill
+            local n = npc(o[1]); add(n, n); add(o[2], n)
+        end
+        for _, o in ipairs(objectives[5] or {}) do                              -- kill credit
+            local credit = npc(o[2])
+            for _, id in ipairs(type(o[1]) == "table" and o[1] or {}) do
+                local n = npc(id); add(credit, n); add(o[3], n)
+            end
+        end
+        for _, o in ipairs(objectives[3] or {}) do                              -- items, from creatures and objects
+            local iname = o[1] and DB.QueryItemSingle and DB.QueryItemSingle(o[1], "name")
+            if type(iname) == "string" then
+                for _, id in ipairs(DB.QueryItemSingle(o[1], "npcDrops") or {}) do add(iname, npc(id)) end
+                for _, id in ipairs(DB.QueryItemSingle(o[1], "objectDrops") or {}) do
+                    add(iname, DB.QueryObjectSingle and DB.QueryObjectSingle(id, "name"))
+                end
+            end
+        end
+        return any and t or false   -- false: Questie has the quest, with nothing to link
+    end)
+    if not ok or out == nil then return nil end   -- nil until Questie's DB is ready: asked again next time
+    objSrcCache[questId] = out
+    return out or nil
+end
+
 -- Optional (Questie): for each objective item, the world objects that give it, and whether any creature drops it.
 -- Used when the loot source can't be named (fishing: the "corpse" is the bobber), so a catch of "Feralas Ahi"
 -- goes to "Feralas Ahi Fishing Location". Cached in memory per quest.
@@ -872,6 +1037,8 @@ local function Debug()
 end
 
 -- for the addon's other files
+ns.QuestieObjSources = QuestieObjSources
+ns.QuestChain = QuestChain
 ns.QuestieItemSources, ns.ItemsNotLooted, ns.IsBobber, ns.FishingSpotHere, ns.QuestDescription = QuestieItemSources, ItemsNotLooted, IsBobber, FishingSpotHere, QuestDescription
 ns.ReadQuestLog, ns.Try, ns.pendingList, ns.pendingTitles, ns.pendingIds = ReadQuestLog, Try, pendingList, pendingTitles, pendingIds
 ns.completedQuests, ns.inProgress, ns.login, ns.dbg, ns.Dbg = completedQuests, inProgress, login, dbg, Dbg

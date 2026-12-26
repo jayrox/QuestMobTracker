@@ -3,7 +3,7 @@
 local _, ns = ...
 local ACCENT, ActiveSessions, Ago, FormatTime, inProgress = ns.ACCENT, ns.ActiveSessions, ns.Ago, ns.FormatTime, ns.inProgress
 local ItemsNotLooted, MAX_MOBS, MAX_OBJ, OBJ_H, ObjectIcon = ns.ItemsNotLooted, ns.MAX_MOBS, ns.MAX_OBJ, ns.OBJ_H, ns.ObjectIcon
-local PAD, pendingIds, pendingList, pendingTitles, PROGRESS_STOPS = ns.PAD, ns.pendingIds, ns.pendingList, ns.pendingTitles, ns.PROGRESS_STOPS
+local PAD, pendingIds, pendingList, pendingTitles = ns.PAD, ns.pendingIds, ns.pendingList, ns.pendingTitles
 local ProgressColor, QuestBarRGB, QuestieZoneOnly, QuestMobNames, ROW_H = ns.ProgressColor, ns.QuestBarRGB, ns.QuestieZoneOnly, ns.QuestMobNames, ns.ROW_H
 local ShortMoney, SuperTrackedId, TimeLeft, UName, W = ns.ShortMoney, ns.SuperTrackedId, ns.TimeLeft, ns.UName, ns.W
 
@@ -591,6 +591,67 @@ ns.party = party
 --   3. the mob you have targeted belongs to a quest in your log
 --   4. a quest whose mob you killed / looted in the last 5 minutes (most recent wins)
 --   5. the most recently active one, else first alphabetically
+-- a chain step's quest: true once turned in, its progress (0 to 1) while in the log, nil before you've taken it
+local function ChainStatus(id, sessions)
+    local complete = Questie and Questie.db and Questie.db.char and Questie.db.char.complete
+    if complete and complete[id] then return true end
+    if C_QuestLog and C_QuestLog.IsQuestFlaggedCompleted then
+        local ok, d = pcall(C_QuestLog.IsQuestFlaggedCompleted, id)
+        if ok and d == true then return true end
+    end
+    local q = sessions[id]
+    if not q then return nil end
+    if q.complete then return 1 end
+    local sum, n = 0, 0
+    for _, o in ipairs(q.objectives or {}) do
+        local have, need = (o.text or ""):match("(%d+)/(%d+)")
+        if have and tonumber(need) > 0 then sum, n = sum + math.min(1, tonumber(have) / tonumber(need)), n + 1 end
+    end
+    return n > 0 and math.min(sum / n, 0.99) or 0
+end
+
+-- at max level, a quest in a chain: the bar shows the chain, a part per step. Steps behind you green; yours split
+-- between its quests when there are several side by side, each in its progress colour (green once turned in, the
+-- shown one lighter); the ones ahead left empty. Returns the parts, for the tooltip and the clicks.
+local function DrawChain(s, steps, at, bw)
+    local bar = ns.ui.xpBar
+    bar.cur:SetWidth(0.001); bar.pend:Hide(); bar.mine:Hide()
+    local sessions = {}
+    for _, x in ipairs(ActiveSessions and ActiveSessions() or {}) do if x.questId then sessions[x.questId] = x end end
+    local status = {}
+    for _, q in ipairs(steps[at].quests) do status[q.id] = ChainStatus(q.id, sessions) end
+    local segs, w, np = {}, bw / #steps, 0
+    local function Part(x0, x1, r, g, b)
+        np = np + 1
+        local tex = bar.prog[np]
+        if not tex then tex = bar:CreateTexture(nil, "ARTWORK"); bar.prog[np] = tex end
+        tex:SetColorTexture(r, g, b, 0.9)
+        tex:ClearAllPoints(); tex:SetPoint("TOPLEFT", bar, "TOPLEFT", x0, 0)
+        tex:SetSize(math.max(0.001, x1 - x0), 6)
+        tex:Show()
+    end
+    for i, st in ipairs(steps) do
+        local x0 = (i - 1) * w
+        local qs = st.quests
+        local qw = i == at and w / #qs or w
+        for j, q in ipairs(i == at and qs or { qs[1] }) do
+            local a, z = x0 + (j - 1) * qw, x0 + j * qw
+            local shown = i == at and q.id == s.questId
+            segs[#segs + 1] = { x0 = a, x1 = z, title = i == at and q.title or st.title, questId = q.id, chain = steps,
+                                step = i, at = at, status = status, shown = shown }
+            local v, r, g, b = i < at or status[q.id]
+            if v == true then r, g, b = 0.3, 0.85, 0.4
+            elseif type(v) == "number" then
+                if v <= 0 then r, g, b = 0.72, 0.58, 1 else r, g, b = QuestBarRGB(v) end
+            end
+            if r and shown then r, g, b = r + (1 - r) * 0.35, g + (1 - g) * 0.35, b + (1 - b) * 0.35 end
+            if r then Part(a, z, r, g, b) end
+        end
+    end
+    for i = np + 1, #bar.prog do bar.prog[i]:Hide() end
+    return segs
+end
+
 local function PickQuest(list)
     if ns.db.focus and ns.db.focus ~= "" then
         local f = ns.db.focus:lower()
@@ -652,14 +713,26 @@ ns.Refresh = function()
     if ns.ShowPin then pcall(ns.ShowPin) end
 
     local rowsShown = 0
-    local barColor = (s and s.complete) and PROGRESS_STOPS[4] or ACCENT   -- green once the quest is complete
-    ns.ui.cardBar:SetColorTexture(barColor[1], barColor[2], barColor[3], 1)
+    -- the top line and the card's edge take the quest's progress colour: the mean of its objectives,
+    -- green only once it's complete (the level bar's colours)
+    local pr, pg, pb = ACCENT[1], ACCENT[2], ACCENT[3]
+    if s then
+        local sum, n = 0, 0
+        for _, o in ipairs(s.objectives) do
+            local have, need = (o.text or ""):match("(%d+)/(%d+)")
+            if have and tonumber(need) > 0 then sum, n = sum + math.min(1, tonumber(have) / tonumber(need)), n + 1 end
+        end
+        local frac = s.complete and 1 or (n > 0 and math.min(sum / n, 0.99)) or nil
+        if frac then pr, pg, pb = QuestBarRGB(frac) end
+    end
+    ns.ui.accent:SetColorTexture(pr, pg, pb, 1)
+    ns.ui.cardBar:SetColorTexture(pr, pg, pb, 1)
     local objectiveText = false   -- card shows the quest's objective text instead of kill/drop lines
     if not s then
         ns.ui.title:SetText("Quest Mob Tracker")
         ns.ui.timer:SetText("")
         ns.ui.idle:SetText("")
-        ns.ui.tiles[1].label:SetText("Kills"); ns.ui.headRow.cols.kills:SetText("Kills")
+        ns.ui.tiles[1].label:SetText("kills"); ns.ui.headRow.cols.kills:SetText("Kills")
         for _, t in ipairs(ns.ui.tiles) do t.value:SetText("-"); t.sub:SetText("") end
         ns.ui.cardTitle:SetText("No tracked quest")
         ns.ui.cardSub:SetText("Needs a quest with kill, item or object objectives")
@@ -704,7 +777,8 @@ ns.Refresh = function()
 
         local T = ns.ui.tiles
         ns.ui.headRow.cols.kills:SetText(s.fishing and "Catch" or "Kills")
-        T[1].label:SetText(s.fishing and "Catches" or "Kills"); T[1].value:SetText(kills);  T[1].sub:SetText(string.format("%d / hr", kills / hours))
+        T[1].label:SetText(s.fishing and "catches" or "kills"); T[1].value:SetText(kills);  T[1].sub:SetText(string.format("%d/hr", kills / hours))
+        T[1].qmtCount, T[1].qmtPerHr = kills, kills / hours
         -- the quest log's own count is authoritative; ours can miss items picked up before
         -- tracking started or from a source we couldn't see
         local logItems = 0
@@ -713,17 +787,25 @@ ns.Refresh = function()
         end
         T[2].qmtTracked, T[2].qmtLog = items, logItems
         T[2].value:SetText(hasItem and math.max(items, logItems) or drops)
-        T[2].sub:SetText(hasItem and (kills > 0 and string.format("%.0f%% rate", drops / kills * 100) or "items") or "drops")
+        T[2].label:SetText(hasItem and "items" or "drops")
+        T[2].qmtDrops = drops
+        T[2].qmtRate = kills > 0 and string.format("%.0f%%", drops / kills * 100) or nil
+        T[2].sub:SetText("")
         local repLabel = (repF or allRep) and "Rep" or "XP"
-        T[3].label:SetText(repLabel); ns.ui.headRow.cols.xp:SetText(repLabel)
+        T[3].label:SetText(repLabel:lower()); ns.ui.headRow.cols.xp:SetText(repLabel)
         T[3].value:SetText(xp)
         -- no faction on the bar: the sub line names the faction shown
-        T[3].sub:SetText((allRep and repF) and repF or string.format("%d / hr", xp / hours))
+        T[3].sub:SetText((allRep and repF) and repF or string.format("%d/hr", xp / hours))
         T[3].qmtXP, T[3].qmtPerHr, T[3].qmtRep = xp, xp / hours, ns.barRep
         T[3].qmtRepBy = allRep and repBy or nil
         T[4].value:SetText(ShortMoney(copper))
-        T[4].sub:SetText(ShortMoney(copper / hours) .. " /hr")
+        T[4].sub:SetText(ShortMoney(copper / hours) .. "/hr")
         T[4].qmtCopper, T[4].qmtPerHr = copper, copper / hours
+        -- a tile's rate shows when it fits on the one line; its tooltip always has it
+        for _, t in ipairs(T) do
+            local used = 14 + t.value:GetStringWidth() + 4 + t.label:GetStringWidth() + 4 + t.sub:GetStringWidth()
+            if used > t.w then t.sub:SetText("") end
+        end
 
         if hasItem and s.latest then
             ns.ui.cardTitle:SetText(string.format("%s |cffaaaaaax%d|r", s.latest.item, s.latest.count))
@@ -766,7 +848,7 @@ ns.Refresh = function()
                     r.cols.kills:SetText(((isObj or other) and m.kills == 0) and "-" or m.kills)   -- objects: fishing catches
                     r.cols.drops:SetText(hasItem and m.items or "-")
                     r.cols.xp:SetText(Gain(m))
-                    r.cols.gold:SetText(ShortMoney(m.copper))
+                    r.cols.gold:SetText((m.copper or 0) > 0 and ShortMoney(m.copper) or "-")
                 end
                 local dim = (m.kills == 0 and m.items == 0)
                 r.name:SetTextColor(dim and 0.55 or 1, dim and 0.57 or 1, dim and 0.62 or 1)
@@ -793,7 +875,7 @@ ns.Refresh = function()
     if not okP then members = {} end
     local okW, watch = pcall(WatchedMember, members)
     if not okW then watch = nil end
-    local objLines = {}
+    local objLines, objFrac = {}, {}
     if watch then
         local hex = string.format("|cff%02x%02x%02x", math.floor(watch.r * 255), math.floor(watch.g * 255), math.floor(watch.b * 255))
         objLines[1] = hex .. (watch.title and (watch.name .. ": " .. watch.title) or (watch.name .. "'s progress"))
@@ -804,7 +886,8 @@ ns.Refresh = function()
                 local label = o.text or string.format("%d/%d %s", o.fulfilled or 0, o.required or 0,
                     mine and mine.name or ("Objective " .. i))
                 local frac = (o.finished and 1) or ((o.required or 0) > 0 and (o.fulfilled or 0) / o.required) or 0
-                objLines[#objLines + 1] = ProgressColor(frac) .. label .. "|r"
+                objLines[#objLines + 1] = "|cffe6e6e6" .. label .. "|r"   -- the bar under it carries the colour
+                objFrac[#objLines] = frac
             end
         elseif watch.done then
             objLines[2] = ProgressColor(1) .. "Ready to hand in|r"
@@ -817,7 +900,8 @@ ns.Refresh = function()
             local text = o.text or o.name
             local have, need = text:match("(%d+)/(%d+)")
             local frac = have and tonumber(need) > 0 and tonumber(have) / tonumber(need)
-            objLines[#objLines + 1] = (frac and ProgressColor(frac) or "|cffdddddd") .. text .. "|r"
+            objLines[#objLines + 1] = "|cffe6e6e6" .. text .. "|r"   -- the bar under it carries the colour
+            objFrac[#objLines] = frac
         end
     end
     local nObj = math.min(#objLines, MAX_OBJ)
@@ -829,6 +913,16 @@ ns.Refresh = function()
             fs:Show()
         else
             fs:Hide()
+        end
+        local bar, frac = ns.ui.objBar[i], i <= nObj and objFrac[i]
+        if frac then
+            local w = W - PAD * 2 - 24   -- the track's width
+            bar.fill:SetWidth(math.max(1, w * math.min(1, frac)))
+            bar.fill:SetColorTexture(ns.ProgressRGB(frac))
+            bar.track:Show()
+            if frac > 0 then bar.fill:Show() else bar.fill:Hide() end
+        else
+            bar.track:Hide(); bar.fill:Hide()
         end
     end
     -- time limit ("Time remaining: 1:52:30") as the last line of the objective block; amber, red in the last five minutes
@@ -876,7 +970,7 @@ ns.Refresh = function()
     if objectiveText then ns.ui.cardSub:SetPoint("TOPLEFT", ns.ui.cardTitle, "BOTTOMLEFT", 0, -6)
     else ns.ui.cardSub:SetPoint("TOPLEFT", 14, -26 - objBlock) end
     ns.ui.cardDest:ClearAllPoints(); ns.ui.cardDest:SetPoint("TOPLEFT", ns.ui.cardSub, "BOTTOMLEFT", 0, -6)
-    local top = -158 - objBlock - destH
+    local top = -(ns.CARD_TOP + 54) - objBlock - destH
     ns.ui.headRow:ClearAllPoints(); ns.ui.headRow:SetPoint("TOPLEFT", PAD, top)
     local rowY = top - ROW_H   -- rows grow when a long name wraps onto a second line
     for i = 1, MAX_MOBS do
@@ -908,15 +1002,21 @@ ns.Refresh = function()
     local c = rep and ns.StandingColor(rep.standing)
     if c then ns.ui.xpBar.cur:SetColorTexture(c.r, c.g, c.b, 0.95) else ns.ui.xpBar.cur:SetColorTexture(0.25, 0.55, 1, 0.95) end
     ns.barRepShown = rep
+    local chain, chainAt
+    if s and ns.QuestChain and ns.AtMaxLevel and ns.AtMaxLevel() then chain, chainAt = ns.QuestChain(s.questId) end
+    ns.barChain = chain
+    if chain then ns.barRepShown = nil; xp, mx = 1, 1 end
     if xp and mx and mx > 0 then
         local bw = W - PAD * 2
+        local segs
+        if chain then segs = DrawChain(s, chain, chainAt, W - PAD * 2) else
         local curW = bw * math.min(1, xp / mx)
         local pendW = math.min(bw - curW, bw * ns.pendingXP / mx)
         ns.ui.xpBar.cur:SetWidth(math.max(0.001, curW))
         ns.ui.xpBar.pend:SetWidth(math.max(0.001, pendW))
         ns.ui.xpBar.pend:SetShown(pendW > 0.5)
         -- where each quest's share sits, for the colours, the dividers, the Alt tooltip and Alt-click
-        local segs, sx = {}, curW
+        segs = {}; local sx = curW
         for i = 1, #pendingList do
             local w = bw * pendingList[i] / mx
             local x1 = math.min(sx + w, curW + pendW)
@@ -970,6 +1070,7 @@ ns.Refresh = function()
             ns.ui.xpBar.mine:Hide()
         end
         for _, g in ipairs(segs) do if g.shown or g == mine then g.shown = true end end
+        end
         ns.ui.xpBar.segs = segs
         -- thin dark divider after each quest's share (except the last)
         local shown = 0
@@ -995,3 +1096,5 @@ ns.Refresh = function()
     end
     ns.ui:SetHeight(height)
 end
+-- for the mob bar (MobBar.lua): the quest the window would show, also while it is hidden
+ns.PickQuest = PickQuest

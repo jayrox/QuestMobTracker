@@ -1,0 +1,26 @@
+<Bindings>
+	<Binding name="CLICK QMTMobButton1:LeftButton" header="QUESTMOBTRACKER"/>
+	<Binding name="CLICK QMTMobButton2:LeftButton"/>
+	<Binding name="CLICK QMTMobButton3:LeftButton"/>
+	<Binding name="CLICK QMTMobButton4:LeftButton"/>
+	<Binding name="CLICK QMTMobButton5:LeftButton"/>
+	<Binding name="CLICK QMTMobButton6:LeftButton"/>
+	<Binding name="CLICK QMTMobButton7:LeftButton"/>
+	<Binding name="CLICK QMTMobButton8:LeftButton"/>
+	<Binding name="CLICK QMTMobButton1:RightButton"/>
+	<Binding name="CLICK QMTMobButton2:RightButton"/>
+	<Binding name="CLICK QMTMobButton3:RightButton"/>
+	<Binding name="CLICK QMTMobButton4:RightButton"/>
+	<Binding name="CLICK QMTMobButton5:RightButton"/>
+	<Binding name="CLICK QMTMobButton6:RightButton"/>
+	<Binding name="CLICK QMTMobButton7:RightButton"/>
+	<Binding name="CLICK QMTMobButton8:RightButton"/>
+	<Binding name="CLICK QMTMobButton1:MiddleButton"/>
+	<Binding name="CLICK QMTMobButton2:MiddleButton"/>
+	<Binding name="CLICK QMTMobButton3:MiddleButton"/>
+	<Binding name="CLICK QMTMobButton4:MiddleButton"/>
+	<Binding name="CLICK QMTMobButton5:MiddleButton"/>
+	<Binding name="CLICK QMTMobButton6:MiddleButton"/>
+	<Binding name="CLICK QMTMobButton7:MiddleButton"/>
+	<Binding name="CLICK QMTMobButton8:MiddleButton"/>
+</Bindings>

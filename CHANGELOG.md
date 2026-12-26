@@ -2,6 +2,12 @@
 
 Versions follow [Semantic Versioning](https://semver.org): MAJOR.MINOR.PATCH.
 
+## 0.4.82
+
+- Questie's version is remembered. When it changes, the mob lists saved for quests in your log are read from the new Questie, so its fixes reach quests you already have. A check that everything QMT reads from Questie is still there runs once per Questie (and QMT) version; anything missing is named in chat with Questie's version. `/qmt questie` runs it and lists the results; `/qmt debug` shows when it last ran.
+- At max level, a quest that's part of a chain (like Onyxia's attunement) turns the level bar into the chain's progress: a part per step, done steps green; quests done side by side, like the Test of Skulls drakes, share a step. Hover for the whole chain; right-click a step that isn't in your log to open it in Questie's Journey. Needs Questie.
+- Mob bar: a button per creature of the shown quest, with its portrait and its own raid marker. Click to target and mark it, right-click to mark it and go back to your target, both bindable. Mobs no longer needed leave the bar; dims when none are near. Shows only where those mobs spawn, and not once the quest is complete. Its tooltip names the quest and objective. Settings to show, lock (unlocked, drag its grip to move it) and turn off the markers; also `/qmt bar`. Alt-click or middle-click also pings the mob for your party (attack by default, `/qmt bar ping <type>` to change), with its own keybind. Settings has a dropdown for the ping type and a picker for each slot's raid marker.
+
 ## 0.4.81
 
 - Ctrl-clicking the quest's title in the window opens it in DungeonJournal, for when the level bar has no quest parts (at max level with no faction on the bar).

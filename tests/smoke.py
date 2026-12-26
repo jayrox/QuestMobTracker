@@ -812,7 +812,7 @@ t0=t0+10
 ev(f,"CHAT_MSG_COMBAT_FACTION_CHANGE","Reputation with Argent Dawn increased by 7.")   -- long after the kill: no mob's
 ns.Refresh()
 check("a kill's reputation goes to that mob's row", repMob and xpCol.row == "5")
-check("and the tile is labelled Rep and adds it up", xpCol.label == "Rep" and xpCol.value == "5")
+check("and the tile is labelled rep and adds it up", xpCol.label == "rep" and xpCol.value == "5")
 print("== at max level with no faction on the bar")
 t0=t0+10
 ev(f,"CHAT_MSG_COMBAT_XP_GAIN", repMob .. " dies, you gain 0 experience.")
@@ -822,7 +822,7 @@ C_Reputation.GetWatchedFactionData=function() return nil end
 ev(f,"QUEST_LOG_UPDATE"); flush(); ns.Refresh()
 local subT; local savedSub = t3.sub.SetText; t3.sub.SetText=function(_, v) subT=v end
 ns.Refresh()
-check("the tile and column show the faction with the most, not a total", ns.barRep == nil and xpCol.label == "Rep"
+check("the tile and column show the faction with the most, not a total", ns.barRep == nil and xpCol.label == "rep"
   and xpCol.value == "5" and xpCol.row == "5" and subT == "Argent Dawn")
 t3.sub.SetText = savedSub
 local tl={}; local savedAL = GameTooltip.AddLine
@@ -1072,6 +1072,185 @@ IsControlKeyDown=djCtrl; ns.picked=djPicked
 QuestMobTrackerDB.dungeonJournal=false; ev(f,"QUEST_LOG_UPDATE"); flush()
 check("with Use DungeonJournal off, none of it", ag and not ag.known and ns.DJDungeon(96395)==nil and not ns.DJOpen(96395))
 QuestMobTrackerDB.dungeonJournal=nil; ForeverDungeonJournal_NS=nil; table.remove(log2); Questie, QuestieLoader = djQ, djL
+;(function()   -- its own function: the main chunk is near Lua 5.1's 200 locals
+print("== sources for the objectives still to do come first")
+local srcLoader = QuestieLoader
+QuestieLoader={ImportModule=function(_, m)
+  if m~="QuestieDB" then return nil end
+  return {QueryQuestSingle=function(id,k) if k=="objectives" then return {nil,nil,{{501},{502}}} end end,
+    QueryItemSingle=function(id,k)
+      if k=="name" then return id==501 and "Gem One" or "Gem Two" end
+      if k=="npcDrops" then return id==501 and {1} or {3} end end,
+    QueryNPCSingle=function(id) return ({"Trash A","Trash B","The Boss"})[id] end}
+end}
+local function srcSession(qid, have2)
+  return {questId=qid, members={}, known={["Trash A"]=true,["Trash B"]=true,["The Boss"]=true},
+    mobs={["Trash A"]={kills=12,drops=0,items=0},["Trash B"]={kills=11,drops=0,items=0}},
+    objectives={{type="item",name="Gem One",text="Gem One: 1/1"},{type="item",name="Gem Two",text="Gem Two: "..have2.."/1"}}}
+end
+local order = ns.QuestMobNames(srcSession(9001, 0))
+check("the boss that drops the missing item is listed first, the others kept", order[1]=="The Boss" and #order==3 and order[2]=="Trash A")
+order = ns.QuestMobNames(srcSession(9002, 1))
+check("with every objective done, most kills first again", order[1]=="Trash A" and order[3]=="The Boss")
+print("== at max level, a quest in a chain: the bar shows the chain")
+local chainLoader = QuestieLoader
+local chainQ = {[1]={next=2,name="Step One"},[2]={pre={1},next=0,name="Emberstrife"},
+  [11]={pre={2},name="The Test of Skulls, Scryer"},[12]={pre={2},name="The Test of Skulls, Somnus"},[13]={pre={2},name="The Test of Skulls, Chronalis"},
+  [14]={group={11,12,13},next=4,name="The Test of Skulls, Axtroz"},[4]={pre={14},next=0,name="The Last Step"},
+  [7]={next=8,name="Short A"},[8]={pre={7},name="Short B"}}
+local pointers = {} for id in pairs(chainQ) do pointers[id] = true end
+QuestieLoader={ImportModule=function(_, m)
+  if m~="QuestieDB" then return nil end
+  return {QuestPointers=pointers, QueryQuestSingle=function(id,k) local q=chainQ[id] or {}
+    if k=="preQuestSingle" then return q.pre elseif k=="preQuestGroup" then return q.group
+    elseif k=="nextQuestInChain" then return q.next elseif k=="name" then return q.name end end}
+end}
+local steps, at = ns.QuestChain(12)
+check("a chain is walked back to its first step and on to its last", steps and #steps==5 and at==3 and steps[1].title=="Step One" and steps[5].title=="The Last Step")
+check("quests done side by side make one step, named for what they share", steps[3].title=="The Test of Skulls" and #steps[3].quests==3 and steps[4].title=="The Test of Skulls, Axtroz")
+local s2, at2 = ns.QuestChain(13)
+check("from a sibling it's the same chain", s2 and #s2==5 and at2==3)
+check("two quests aren't a chain", ns.QuestChain(8)==nil)
+local realMax, realChain = ns.AtMaxLevel, ns.QuestChain
+ns.AtMaxLevel=function() return true end
+ns.QuestChain=function() return steps, 3 end
+ns.Refresh()
+local segs = ns.ui.xpBar.segs
+check("the bar has a part per step, yours split between its quests", segs and #segs==7 and segs[3].step==3 and segs[5].step==3 and segs[6].step==4 and segs[1].chain)
+check("the steps behind you count as done", segs[1].step==1 and (segs[1].status ~= nil))
+;(function()
+  -- right-click a step not in your log: Questie's Journey opens on it
+  local xb, opened, tab = ns.ui.xpBar, nil, nil
+  local dbLoader = QuestieLoader
+  QuestieLoader={ImportModule=function(_, m)
+    if m=="QuestieJourney" then return {OpenTab=function(t) tab=t return true end} end
+    if m=="JourneyWindow" then return {OpenLink=function(kind, id) opened=kind..":"..id end} end
+    return dbLoader:ImportModule(m)
+  end}
+  local savedCursor, savedLeft, savedScale = GetCursorPosition, rawget(xb,'GetLeft'), rawget(xb,'GetEffectiveScale')
+  local cx = 0
+  GetCursorPosition=function() return cx,0 end
+  xb.GetLeft=function() return 0 end
+  xb.GetEffectiveScale=function() return 1 end
+  cx=(segs[1].x0+segs[1].x1)/2
+  local lines, savedAdd = {}, GameTooltip.AddLine
+  GameTooltip.AddLine=function(self,l) lines[#lines+1]=tostring(l) end
+  pcall(xb._s.OnEnter, xb)
+  local hint=false for _,l in ipairs(lines) do if l:find("Right-click to open Step One in Questie's Journey",1,true) then hint=true end end
+  check("a turned-in step's tooltip offers Questie's Journey", hint)
+  pcall(xb._s.OnMouseUp, xb, "RightButton")
+  check("and right-click opens it there", tab=="quests" and opened=="quest:1")
+  QuestieLoader={ImportModule=function(_, m) if m=="QuestieJourney" or m=="JourneyWindow" then return {} end return dbLoader:ImportModule(m) end}
+  opened=nil; lines={}
+  pcall(xb._s.OnEnter, xb)
+  hint=false for _,l in ipairs(lines) do if l:find("Questie's Journey",1,true) then hint=true end end
+  pcall(xb._s.OnMouseUp, xb, "RightButton")
+  check("without the Journey: no hint, and right-click does nothing", not hint and opened==nil)
+  pcall(xb._s.OnLeave, xb)
+  GameTooltip.AddLine, GetCursorPosition, QuestieLoader = savedAdd, savedCursor, dbLoader
+  xb.GetLeft, xb.GetEffectiveScale = savedLeft, savedScale
+end)()
+ns.AtMaxLevel, ns.QuestChain = realMax, realChain
+ns.Refresh()
+check("and goes back to the level bar after", not (ns.ui.xpBar.segs and ns.ui.xpBar.segs[1] and ns.ui.xpBar.segs[1].chain))
+QuestieLoader = chainLoader
+print("== the mob bar: a button per creature, still-needed first")
+strsplit = strsplit or function(sep, str) local t = {} for p in (str..sep):gmatch("(.-)"..sep:gsub("%p","%%%0")) do t[#t+1] = p end return unpack(t) end
+local realCF, attrs = CreateFrame, {}
+CreateFrame=function(...)
+  local fr=realCF(...)
+  rawset(fr,'_a',{}); rawset(fr,'_shown',true)
+  fr.SetAttribute=function(self,k,v) rawget(self,'_a')[k]=v end
+  fr.GetAttribute=function(self,k) return rawget(self,'_a')[k] end
+  fr.Show=function(self) rawset(self,'_shown',true) end
+  fr.Hide=function(self) rawset(self,'_shown',false) end
+  fr.IsShown=function(self) return rawget(self,'_shown') end
+  fr.SetShown=function(self, on) rawset(self,'_shown',on and true or false) end
+  fr.GetFrameLevel=function() return 1 end
+  return fr
+end
+local mb, barS = ns.mobBar, srcSession(9003, 0)
+barS.title = "The Gem Hunt"; barS.knownObjs = {["Gem Chest"]=true}; barS.zone = "Lower Blackrock Spire"; barS.known["Gem Chest"]=true
+table.insert(barS.objectives, {type="monster", name="Trash B", text="Trash B slain: 2/5"})
+local realZoneText = GetRealZoneText; GetRealZoneText=function() return "Lower Blackrock Spire" end
+local realPick = ns.PickQuest; ns.PickQuest=function() return barS end
+mb.driver._s.OnEvent(mb.driver, "PLAYER_LOGIN")
+mb.driver._s.OnUpdate(mb.driver, 1)
+local function btn(name) for _, b in ipairs(mb.buttons) do if rawget(b,'mob')==name then return b end end end   -- rawget: a stub frame answers any missing field
+local b1, b2, b3 = btn("The Boss"), btn("Trash B"), mb.buttons[3]
+check("the mobs still needed get a button: the boss for the missing item, the creature to kill", b1 and b2 and b1:IsShown() and b2:IsShown())
+check("a mob no open objective needs, and a world object, get none", not btn("Trash A") and not btn("Gem Chest") and not b3:IsShown())
+check("a button targets its mob and puts the slot's marker on it", b1:GetAttribute("macrotext1")=="/cleartarget\n/targetexact The Boss\n/cleartarget [dead]\n/tm [exists] "..(b1==mb.buttons[1] and 8 or 7))
+check("the portrait uses Questie's NPC id", b1.npcId==3)
+check("the tooltip names the quest and the objective the mob serves", b1.quest==barS.title and b1.objs and b1.objs[1]=="Gem Two: 0/1"
+  and b2.objs[1]=="Trash B slain: 2/5")
+target.exists, target.name, target.dead, target.guid = true, "The Boss", false, "Creature-0-1-2-3-4242-0000"
+mb.driver._s.OnEvent(mb.driver, "NAME_PLATE_UNIT_ADDED", "nameplate1")
+mb.driver._s.OnUpdate(mb.driver, 1)
+check("a nameplate near you counts", b1.near==1 and b2.near==0)
+check("its NPC id is learned by name", QuestMobTrackerDB.npcIds and QuestMobTrackerDB.npcIds["The Boss"]==4242)
+check("right-click marks it the same way, then goes back to your target", b1:GetAttribute("type2")=="macro"
+  and b1:GetAttribute("macrotext2")==b1:GetAttribute("macrotext1").."\n/targetlasttarget")
+ns.MobBarCommand("mark"); mb.driver._s.OnUpdate(mb.driver, 1)
+check("/qmt bar mark turns the markers off: both clicks only target", b1:GetAttribute("macrotext1")=="/cleartarget\n/targetexact The Boss\n/cleartarget [dead]"
+  and b1:GetAttribute("macrotext2")==b1:GetAttribute("macrotext1"))
+check("the settings checkbox reads it", ns.MobBarOption('marks')==false)
+check("and turns it back on", ns.MobBarOption('marks', true)==true and ns.MobBarOption('marks')==true)
+ns.MobBarOption('marks', false); InCombatLockdown=function() return true end
+check("but not in combat", ns.MobBarOption('marks', true)==false and ns.MobBarOption('marks')==false)
+InCombatLockdown=nil
+ns.MobBarCommand("mark"); mb.driver._s.OnUpdate(mb.driver, 1)
+check("and on again", b1:GetAttribute("macrotext1"):find("/tm [exists] ", 1, true) ~= nil)
+ns.MobBarCommand(""); mb.driver._s.OnUpdate(mb.driver, 1)
+check("/qmt bar hides it", not b1:IsShown())
+ns.MobBarCommand(""); mb.driver._s.OnUpdate(mb.driver, 1)
+check("and shows it again", b1:IsShown())
+GetRealZoneText=function() return "Orgrimmar" end; mb.driver._s.OnUpdate(mb.driver, 1)
+check("outside the quest's zone the bar hides", not b1:IsShown())
+GetRealZoneText=function() return "Lower Blackrock Spire" end; mb.driver._s.OnUpdate(mb.driver, 1)
+check("and comes back in it", b1:IsShown())
+local barLoader, zoneNow = QuestieLoader, 1583
+QuestieLoader={ImportModule=function(self, m)
+  if m=="QuestiePlayer" then return {GetCurrentZoneId=function() return zoneNow end} end
+  local mod = barLoader.ImportModule(self, m)
+  if m=="QuestieDB" and mod then
+    local q = mod.QueryNPCSingle
+    mod.QueryNPCSingle=function(id, k) if k=="spawns" then return ({[3]={[1583]={{1,1}}}, [2]={[1583]={{2,2}}}})[id] end return q(id, k) end
+  end
+  return mod
+end}
+GetRealZoneText=function() return "Burning Steppes" end; zoneNow = 46; mb.driver._s.OnUpdate(mb.driver, 1)
+check("where Questie lists none of its mobs, the bar hides", not b1:IsShown())
+zoneNow = 1583; mb.driver._s.OnUpdate(mb.driver, 1)
+check("and shows where they spawn, whatever the zone is called", b1:IsShown())
+barS.zone = "Burning Steppes"; zoneNow = 46; mb.driver._s.OnUpdate(mb.driver, 1)
+check("the quest log's zone doesn't override Questie's spawns", not b1:IsShown())
+barS.zone = "Lower Blackrock Spire"; GetRealZoneText=function() return "Lower Blackrock Spire" end
+QuestieLoader = barLoader; mb.driver._s.OnUpdate(mb.driver, 1)
+check("without spawn data it goes by the quest's zone again", b1:IsShown())
+ns.MobBarOption("locked", true); mb.driver._s.OnUpdate(mb.driver, 1)
+local grip = mb.Bar().grip
+check("locking hides the drag grip", ns.MobBarOption("locked")==true and not grip:IsShown())
+ns.MobBarOption("locked", false); mb.driver._s.OnUpdate(mb.driver, 1)
+check("unlocking shows it", grip:IsShown())
+check("the show option hides the bar", ns.MobBarOption("shown", false) and (function() mb.driver._s.OnUpdate(mb.driver, 1) return not b1:IsShown() end)())
+ns.MobBarOption("shown", true); mb.driver._s.OnUpdate(mb.driver, 1)
+check("and shows it", b1:IsShown())
+InCombatLockdown=function() return true end
+barS.objectives[2].text="Gem Two: 1/1"
+mb.driver._s.OnUpdate(mb.driver, 1)
+check("in combat a mob no longer needed keeps its button, greyed with a tick", btn("The Boss")==b1 and b1.done and b1:IsShown())
+InCombatLockdown=nil
+mb.driver._s.OnEvent(mb.driver, "PLAYER_REGEN_ENABLED")
+check("and leaves the bar once the fight ends", not btn("The Boss") and btn("Trash B") and btn("Trash B"):IsShown())
+barS.complete=true
+mb.driver._s.OnEvent(mb.driver, "NAME_PLATE_UNIT_REMOVED", "nameplate1")
+mb.driver._s.OnEvent(mb.driver, "PLAYER_REGEN_ENABLED")
+check("a complete quest hides the bar, once out of combat", not b1:IsShown())
+target.exists, target.name, target.dead, target.guid = false, nil, nil, nil
+ns.PickQuest = realPick; CreateFrame = realCF; GetRealZoneText = realZoneText
+QuestieLoader = srcLoader
+end)()
 if #failures > 0 then error(#failures .. " check(s) failed") end
 realprint("all checks passed")
 ''')

@@ -16,6 +16,8 @@
 --   Zones.lua     zone tracking, Questie's zone filter and turn-in runs
 --   Window.lua    which quest the window shows, and drawing it
 --   Counting.lua  events: kills, loot, XP, money, reputation and turn-ins
+--   MobBar.lua    the mob bar: a secure button per mob of the shown quest (target, mark, ping)
+--   QuestieCheck.lua  Questie's version (rebuilds saved Questie data when it changes) and a check of what QMT reads
 --   Settings.lua  settings window, minimap button and slash commands
 -- They share the table the game passes to each file (ns). A value that never changes is exported at the end of
 -- the file that makes it and kept as a local by the files after it; one that changes (db, ui, the XP totals,
