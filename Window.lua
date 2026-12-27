@@ -610,7 +610,7 @@ local function ChainStatus(id, sessions)
     return n > 0 and math.min(sum / n, 0.99) or 0
 end
 
--- at max level, a quest in a chain: the bar shows the chain, a part per step. Steps behind you green; yours split
+-- a pinned quest in a chain: the bar shows the chain, a part per step. Steps behind you green; yours split
 -- between its quests when there are several side by side, each in its progress colour (green once turned in, the
 -- shown one lighter); the ones ahead left empty. Returns the parts, for the tooltip and the clicks.
 local function DrawChain(s, steps, at, bw)
@@ -1003,7 +1003,8 @@ ns.Refresh = function()
     if c then ns.ui.xpBar.cur:SetColorTexture(c.r, c.g, c.b, 0.95) else ns.ui.xpBar.cur:SetColorTexture(0.25, 0.55, 1, 0.95) end
     ns.barRepShown = rep
     local chain, chainAt
-    if s and ns.QuestChain and ns.AtMaxLevel and ns.AtMaxLevel() then chain, chainAt = ns.QuestChain(s.questId) end
+    -- pinned and in a chain (any level): the chain takes over the bar, from XP or reputation
+    if s and ns.QuestChain and ns.Pinned and ns.Pinned(s.questId) then chain, chainAt = ns.QuestChain(s.questId) end
     ns.barChain = chain
     if chain then ns.barRepShown = nil; xp, mx = 1, 1 end
     if xp and mx and mx > 0 then

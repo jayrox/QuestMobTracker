@@ -1092,7 +1092,7 @@ local order = ns.QuestMobNames(srcSession(9001, 0))
 check("the boss that drops the missing item is listed first, the others kept", order[1]=="The Boss" and #order==3 and order[2]=="Trash A")
 order = ns.QuestMobNames(srcSession(9002, 1))
 check("with every objective done, most kills first again", order[1]=="Trash A" and order[3]=="The Boss")
-print("== at max level, a quest in a chain: the bar shows the chain")
+print("== a pinned quest in a chain: the bar shows the chain, at any level")
 local chainLoader = QuestieLoader
 local chainQ = {[1]={next=2,name="Step One"},[2]={pre={1},next=0,name="Emberstrife"},
   [11]={pre={2},name="The Test of Skulls, Scryer"},[12]={pre={2},name="The Test of Skulls, Somnus"},[13]={pre={2},name="The Test of Skulls, Chronalis"},
@@ -1111,9 +1111,12 @@ check("quests done side by side make one step, named for what they share", steps
 local s2, at2 = ns.QuestChain(13)
 check("from a sibling it's the same chain", s2 and #s2==5 and at2==3)
 check("two quests aren't a chain", ns.QuestChain(8)==nil)
-local realMax, realChain = ns.AtMaxLevel, ns.QuestChain
-ns.AtMaxLevel=function() return true end
+local realPinned, realChain = ns.Pinned, ns.QuestChain
 ns.QuestChain=function() return steps, 3 end
+ns.Pinned=function() return false end
+ns.Refresh()
+check("not pinned: the bar stays on XP", not (ns.ui.xpBar.segs and ns.ui.xpBar.segs[1] and ns.ui.xpBar.segs[1].chain))
+ns.Pinned=function() return true end
 ns.Refresh()
 local segs = ns.ui.xpBar.segs
 check("the bar has a part per step, yours split between its quests", segs and #segs==7 and segs[3].step==3 and segs[5].step==3 and segs[6].step==4 and segs[1].chain)
@@ -1150,7 +1153,7 @@ check("the steps behind you count as done", segs[1].step==1 and (segs[1].status 
   GameTooltip.AddLine, GetCursorPosition, QuestieLoader = savedAdd, savedCursor, dbLoader
   xb.GetLeft, xb.GetEffectiveScale = savedLeft, savedScale
 end)()
-ns.AtMaxLevel, ns.QuestChain = realMax, realChain
+ns.Pinned, ns.QuestChain = realPinned, realChain
 ns.Refresh()
 check("and goes back to the level bar after", not (ns.ui.xpBar.segs and ns.ui.xpBar.segs[1] and ns.ui.xpBar.segs[1].chain))
 QuestieLoader = chainLoader

@@ -2,6 +2,10 @@
 
 Versions follow [Semantic Versioning](https://semver.org): MAJOR.MINOR.PATCH.
 
+## 0.4.83
+
+- Quest chains on the level bar work at any level, and only take over the bar when the quest is pinned. Unpinned, a chain quest's tooltip shows its step.
+
 ## 0.4.82
 
 - Questie's version is remembered. When it changes, the mob lists saved for quests in your log are read from the new Questie, so its fixes reach quests you already have. A check that everything QMT reads from Questie is still there runs once per Questie (and QMT) version; anything missing is named in chat with Questie's version. `/qmt questie` runs it and lists the results; `/qmt debug` shows when it last ran.

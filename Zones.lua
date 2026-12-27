@@ -216,6 +216,7 @@ local function SetPinned(questId, title, on)
         if ns.db.autoTracked then ns.db.autoTracked[questId] = nil end   -- yours now, not zone tracking's
         pcall(TrackPinned)
     end
+    if ns.Refresh then pcall(ns.Refresh) end   -- a pinned chain takes over the level bar
     return on and true or false
 end
 

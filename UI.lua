@@ -610,7 +610,7 @@ local function BuildUI()
         local rep = ns.barRepShown   -- max level: the faction shown as the experience bar
         if rep then xp, mx = rep.value - rep.min, rep.max - rep.min end
         -- max level with no faction on the bar: nothing to fill it with, so say how to pick one
-        local chain = ns.barChain   -- max level, the shown quest in a chain: the bar shows that instead
+        local chain = ns.barChain   -- the shown quest is pinned and in a chain: the bar shows that instead
         local noFaction = not rep and not chain and ns.AtMaxLevel and ns.AtMaxLevel()
         if not noFaction and not chain and (not mx or mx <= 0) then return end
         AnchorBeside(self)
@@ -664,7 +664,8 @@ local function BuildUI()
         GameTooltip:AddLine(" ")
         GameTooltip:AddLine("This session (quest related)", 1, 0.82, 0)
         GameTooltip:AddDoubleLine("Quests completed", string.format("%d (%d turned in)", ns.completeCount + login.turnedIn, login.turnedIn), 0.7, 0.7, 0.7, 1, 1, 1)
-        if not (ns.barRepShown or noFaction or chain) then   -- at max level there's no XP to earn: reputation and gold only
+        local maxed = ns.AtMaxLevel and ns.AtMaxLevel()
+        if not (ns.barRepShown or noFaction or (chain and maxed)) then   -- at max level there's no XP to earn: reputation and gold only
             GameTooltip:AddDoubleLine("XP earned", tostring(login.xp), 0.7, 0.7, 0.7, 1, 1, 1)
         end
         GameTooltip:AddDoubleLine("Gold earned", CoinText(login.copper), 0.7, 0.7, 0.7, 1, 1, 1)
@@ -721,6 +722,11 @@ local function BuildUI()
         local dungeon = ns.DJDungeon and ns.DJDungeon(g.questId or (s and s.questId))
         if s and s.zone and s.zone ~= dungeon then GameTooltip:AddLine(s.zone, 0.62, 0.64, 0.7) end
         if dungeon then GameTooltip:AddLine("Dungeon: " .. dungeon, 0.62, 0.64, 0.7) end
+        local chain, at = ns.QuestChain and ns.QuestChain(g.questId)   -- not pinned (or the bar would show it)
+        if chain then
+            GameTooltip:AddLine(string.format("Quest chain: step %d of %d. Pin it to show the chain on the bar.", at, #chain),
+                0.62, 0.64, 0.7, true)
+        end
         if g.progress then
             local r, gr, b = QuestBarRGB(g.frac or 0)
             GameTooltip:AddLine(string.format("In progress: %d%% done", math.floor((g.frac or 0) * 100 + 0.5)), r, gr, b)
