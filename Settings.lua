@@ -196,7 +196,7 @@ ns.OpenConfig = function()
         end
     end
 
-    -- the ping Alt-click and middle-click send
+    -- the ping Alt-click and its keybind send
     local pingLabel = Text(config, "GameFontHighlight")
     pingLabel:SetPoint("TOPLEFT", 20, -512); pingLabel:SetText("Mob bar ping")
     local pingBtn = CreateFrame("Button", "QMTConfigMobBarPing", config, "UIPanelButtonTemplate")
@@ -213,7 +213,7 @@ ns.OpenConfig = function()
     pingBtn:SetScript("OnShow", PingText)
     PingText()
     Tip(pingBtn, "Mob bar ping",
-        "Alt-click or middle-click a mob bar button to target and mark the mob, then ping it for your party. "
+        "Alt-click a mob bar button (or use its keybind) to target and mark the mob, then ping it for your party. "
         .. "The ping shows on the minimap too. Also /qmt bar ping <type>.", true)
 
     -- each slot's raid marker
@@ -407,6 +407,8 @@ SlashCmdList["QMT"] = function(input)
         if ns.QuestieStatus then print_(ns.QuestieStatus()) end
     elseif cmd == "questie" then
         if ns.QuestieCommand then ns.QuestieCommand() end
+    elseif cmd == "links" then
+        if ns.LinksCommand then ns.LinksCommand((input or ""):match("^%S*%s*(.*)$")) end
     elseif cmd == "zonedebug" then
         ZoneDebug()
     elseif cmd == "party" then
@@ -527,7 +529,7 @@ SlashCmdList["QMT"] = function(input)
             print_(string.format("%s: %s, %d kills, %d xp, %s", s.title, FormatTime(s.elapsed), k, x, Money(c)))
         end
     else
-        print_("/qmt show | hide | bar | config | focus [quest | id] | pin [quest | list | clear] | fresh | turnins | scale <n> | alpha <n> | reset | history | kills | debug | questie | trace | party | partytest")
+        print_("/qmt show | hide | bar | config | focus [quest | id] | pin [quest | list | clear] | fresh | turnins | scale <n> | alpha <n> | reset | history | kills | debug | questie | links [log | clear] | trace | party | partytest")
     end
     ns.Refresh()
 end

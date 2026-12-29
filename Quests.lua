@@ -157,7 +157,7 @@ local function ChainPart(DB, hidden, id)
     end
     return StageOf, Prev
 end
-local function QuestChain(questId)
+local function QuestieChain(questId)
     if not questId or not QuestieLoader or not QuestieLoader.ImportModule then return nil end
     local c = chainCache[questId]
     if c == nil then
@@ -210,6 +210,12 @@ local function QuestChain(questId)
     end
     if not c then return nil end
     return c.steps, c.at
+end
+-- Questie's chain, else one learned from your own turn-ins (Links.lua)
+local function QuestChain(questId)
+    local steps, at = QuestieChain(questId)
+    if steps then return steps, at end
+    if ns.LearnedChain then return ns.LearnedChain(questId) end
 end
 
 local objSrcCache = {}

@@ -16,6 +16,7 @@
 --   Zones.lua     zone tracking, Questie's zone filter and turn-in runs
 --   Window.lua    which quest the window shows, and drawing it
 --   Counting.lua  events: kills, loot, XP, money, reputation and turn-ins
+--   Links.lua     quest chains learned from your own turn-ins (the next quest offered straight after a hand-in)
 --   MobBar.lua    the mob bar: a secure button per mob of the shown quest (target, mark, ping)
 --   QuestieCheck.lua  Questie's version (rebuilds saved Questie data when it changes) and a check of what QMT reads
 --   Settings.lua  settings window, minimap button and slash commands

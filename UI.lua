@@ -724,7 +724,8 @@ local function BuildUI()
         if dungeon then GameTooltip:AddLine("Dungeon: " .. dungeon, 0.62, 0.64, 0.7) end
         local chain, at = ns.QuestChain and ns.QuestChain(g.questId)   -- not pinned (or the bar would show it)
         if chain then
-            GameTooltip:AddLine(string.format("Quest chain: step %d of %d. Pin it to show the chain on the bar.", at, #chain),
+            GameTooltip:AddLine(string.format("Quest chain: step %d of %d%s. Pin it to show the chain on the bar.", at, #chain,
+                chain.learned and "+" or ""),
                 0.62, 0.64, 0.7, true)
         end
         if g.progress then
@@ -884,7 +885,8 @@ local function BuildUI()
         local steps, at = g.chain, g.at
         AnchorBeside(self)
         GameTooltip:AddLine(steps[#steps].title, 1, 0.82, 0)
-        GameTooltip:AddLine(string.format("Quest chain: step %d of %d", at, #steps), 0.62, 0.64, 0.7)
+        GameTooltip:AddLine(string.format("Quest chain: step %d of %d%s", at, #steps, steps.learned and "+" or ""), 0.62, 0.64, 0.7)
+        if steps.learned then GameTooltip:AddLine("Learned from your turn-ins: more steps may follow", 0.5, 0.52, 0.58) end
         GameTooltip:AddLine(" ")
         local function Line(text, v, pointed, indent)
             local mark = (pointed and "> " or "   ") .. (indent and "   " or "")

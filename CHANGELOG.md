@@ -2,6 +2,12 @@
 
 Versions follow [Semantic Versioning](https://semver.org): MAJOR.MINOR.PATCH.
 
+## 0.4.84
+
+- Quest chains without Questie: QMT learns which quest leads to which from your turn-ins, when an NPC offers the next quest straight after a hand-in. A quest picked from a list isn't linked. `/qmt links` lists them, `/qmt links log` shows each hand-in and whether it linked.
+- Mob bar: a click runs its macro once, on the press with "Cast on key down" on and on the release otherwise. It ran on both. Middle-click no longer pings: the game's own ping is usually on middle mouse and went off too. Alt-click still pings, and the ping keybind needs setting again.
+- Mob bar: a quest across several zones shows only the mobs found in the zone you're in, by Questie's spawn data.
+
 ## 0.4.83
 
 - Quest chains on the level bar work at any level, and only take over the bar when the quest is pinned. Unpinned, a chain quest's tooltip shows its step.
@@ -10,7 +16,7 @@ Versions follow [Semantic Versioning](https://semver.org): MAJOR.MINOR.PATCH.
 
 - Questie's version is remembered. When it changes, the mob lists saved for quests in your log are read from the new Questie, so its fixes reach quests you already have. A check that everything QMT reads from Questie is still there runs once per Questie (and QMT) version; anything missing is named in chat with Questie's version. `/qmt questie` runs it and lists the results; `/qmt debug` shows when it last ran.
 - At max level, a quest that's part of a chain (like Onyxia's attunement) turns the level bar into the chain's progress: a part per step, done steps green; quests done side by side, like the Test of Skulls drakes, share a step. Hover for the whole chain; right-click a step that isn't in your log to open it in Questie's Journey. Needs Questie.
-- Mob bar: a button per creature of the shown quest, with its portrait and its own raid marker. Click to target and mark it, right-click to mark it and go back to your target, both bindable. Mobs no longer needed leave the bar; dims when none are near. Shows only where those mobs spawn, and not once the quest is complete. Its tooltip names the quest and objective. Settings to show, lock (unlocked, drag its grip to move it) and turn off the markers; also `/qmt bar`. Alt-click or middle-click also pings the mob for your party (attack by default, `/qmt bar ping <type>` to change), with its own keybind. Settings has a dropdown for the ping type and a picker for each slot's raid marker.
+- Mob bar: a button per creature of the shown quest, with its portrait and its own raid marker. Click to target and mark it, right-click to mark it and go back to your target, both bindable. Mobs no longer needed leave the bar; dims when none are near. Shows only where those mobs spawn, and not once the quest is complete. Its tooltip names the quest and objective. Settings to show, lock (unlocked, drag its grip to move it) and turn off the markers; also `/qmt bar`. Alt-click also pings the mob for your party (attack by default, `/qmt bar ping <type>` to change), with its own keybind. Settings has a dropdown for the ping type and a picker for each slot's raid marker.
 
 ## 0.4.81
 

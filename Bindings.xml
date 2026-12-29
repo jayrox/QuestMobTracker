@@ -15,12 +15,12 @@
 	<Binding name="CLICK QMTMobButton6:RightButton"/>
 	<Binding name="CLICK QMTMobButton7:RightButton"/>
 	<Binding name="CLICK QMTMobButton8:RightButton"/>
-	<Binding name="CLICK QMTMobButton1:MiddleButton"/>
-	<Binding name="CLICK QMTMobButton2:MiddleButton"/>
-	<Binding name="CLICK QMTMobButton3:MiddleButton"/>
-	<Binding name="CLICK QMTMobButton4:MiddleButton"/>
-	<Binding name="CLICK QMTMobButton5:MiddleButton"/>
-	<Binding name="CLICK QMTMobButton6:MiddleButton"/>
-	<Binding name="CLICK QMTMobButton7:MiddleButton"/>
-	<Binding name="CLICK QMTMobButton8:MiddleButton"/>
+	<Binding name="CLICK QMTMobButton1:ping"/>
+	<Binding name="CLICK QMTMobButton2:ping"/>
+	<Binding name="CLICK QMTMobButton3:ping"/>
+	<Binding name="CLICK QMTMobButton4:ping"/>
+	<Binding name="CLICK QMTMobButton5:ping"/>
+	<Binding name="CLICK QMTMobButton6:ping"/>
+	<Binding name="CLICK QMTMobButton7:ping"/>
+	<Binding name="CLICK QMTMobButton8:ping"/>
 </Bindings>

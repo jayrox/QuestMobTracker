@@ -1157,6 +1157,57 @@ ns.Pinned, ns.QuestChain = realPinned, realChain
 ns.Refresh()
 check("and goes back to the level bar after", not (ns.ui.xpBar.segs and ns.ui.xpBar.segs[1] and ns.ui.xpBar.segs[1].chain))
 QuestieLoader = chainLoader
+
+print("== chains learned from your turn-ins (no Questie)")
+;(function()
+  local savedT, savedTitle, savedTarget = GetQuestID, GetTitleText, target.guid
+  local db = QuestMobTrackerDB
+  db.links, db.linkTitles, db.linkLog = nil, nil, true
+  local qid, qtitle = nil, nil
+  GetQuestID=function() return qid end
+  GetTitleText=function() return qtitle end
+  local function screen(event, id, title, npc) qid, qtitle, target.guid = id, title, npc; ns.LinkEvent(event) end
+  -- reward screen, hand-in, then the next quest offered by the same NPC: linked
+  screen("QUEST_COMPLETE", 501, "Into the Hills", "npc-A"); ns.LinkHandIn()
+  ns.LinkEvent("QUEST_FINISHED")
+  screen("QUEST_DETAIL", 502, "Deeper in the Hills", "npc-A")
+  check("a quest offered straight after a hand-in is linked", db.links and db.links[501]==502 and sawLine("Links: Into the Hills leads to Deeper in the Hills: learned"))
+  -- a quest list in between: no link
+  screen("QUEST_COMPLETE", 502, "Deeper in the Hills", "npc-A"); ns.LinkHandIn()
+  screen("QUEST_GREETING", nil, nil, "npc-A")
+  screen("QUEST_DETAIL", 600, "Unrelated Errand", "npc-A")
+  check("a quest picked from the NPC's list isn't linked", db.links[502]==nil and sawLine("quest list shown after handing in Deeper in the Hills: no link"))
+  -- another NPC: no link
+  screen("QUEST_COMPLETE", 502, "Deeper in the Hills", "npc-A"); ns.LinkHandIn()
+  screen("QUEST_DETAIL", 601, "Someone Else's Quest", "npc-B")
+  check("a quest from another NPC isn't linked", db.links[502]==nil and sawLine("offered by another NPC: no link"))
+  -- too late: no link
+  local realTime = GetTime
+  screen("QUEST_COMPLETE", 502, "Deeper in the Hills", "npc-A"); ns.LinkHandIn()
+  local later = realTime() + 30; GetTime=function() return later end
+  screen("QUEST_DETAIL", 503, "The Hilltop", "npc-A")
+  GetTime = realTime
+  check("an offer long after the hand-in isn't linked", db.links[502]==nil and sawLine("too late after the hand-in: no link"))
+  -- the reward screen closed without handing in: nothing is watched
+  screen("QUEST_COMPLETE", 502, "Deeper in the Hills", "npc-A")
+  screen("QUEST_DETAIL", 503, "The Hilltop", "npc-A")
+  check("no hand-in, no link", db.links[502]==nil)
+  screen("QUEST_COMPLETE", 502, "Deeper in the Hills", "npc-A"); ns.LinkHandIn()
+  screen("QUEST_DETAIL", 503, "The Hilltop", "npc-A")
+  local steps, at = ns.LearnedChain(502)
+  check("the links make a chain, marked as learned", steps and #steps==3 and at==2 and steps.learned and steps[1].title=="Into the Hills" and steps[3].title=="The Hilltop")
+  check("one quest alone isn't a chain", ns.LearnedChain(999)==nil)
+  local savedLoader = QuestieLoader; QuestieLoader = nil
+  local s3, at3 = ns.QuestChain(503)
+  QuestieLoader = savedLoader
+  check("without Questie, QuestChain uses the learned chain", s3 and #s3==3 and at3==3)
+  ns.LinksCommand("")
+  check("/qmt links lists them", sawLine("Into the Hills -> Deeper in the Hills") and sawLine("2 quest links learned"))
+  ns.LinksCommand("clear")
+  check("/qmt links clear forgets them", db.links==nil and ns.LearnedChain(502)==nil)
+  db.linkLog = nil
+  GetQuestID, GetTitleText, target.guid = savedT, savedTitle, savedTarget
+end)()
 print("== the mob bar: a button per creature, still-needed first")
 strsplit = strsplit or function(sep, str) local t = {} for p in (str..sep):gmatch("(.-)"..sep:gsub("%p","%%%0")) do t[#t+1] = p end return unpack(t) end
 local realCF, attrs = CreateFrame, {}
@@ -1194,6 +1245,9 @@ check("a nameplate near you counts", b1.near==1 and b2.near==0)
 check("its NPC id is learned by name", QuestMobTrackerDB.npcIds and QuestMobTrackerDB.npcIds["The Boss"]==4242)
 check("right-click marks it the same way, then goes back to your target", b1:GetAttribute("type2")=="macro"
   and b1:GetAttribute("macrotext2")==b1:GetAttribute("macrotext1").."\n/targetlasttarget")
+check("the ping is Alt-click and its keybind, not middle-click", b1:GetAttribute("type-ping")=="macro"
+  and tostring(b1:GetAttribute("macrotext-ping")):find("/ping [@target,exists]",1,true)
+  and b1:GetAttribute("alt-macrotext1")==b1:GetAttribute("macrotext-ping") and b1:GetAttribute("type3")==nil and b1:GetAttribute("macrotext3")==nil)
 ns.MobBarCommand("mark"); mb.driver._s.OnUpdate(mb.driver, 1)
 check("/qmt bar mark turns the markers off: both clicks only target", b1:GetAttribute("macrotext1")=="/cleartarget\n/targetexact The Boss\n/cleartarget [dead]"
   and b1:GetAttribute("macrotext2")==b1:GetAttribute("macrotext1"))
@@ -1213,12 +1267,13 @@ check("outside the quest's zone the bar hides", not b1:IsShown())
 GetRealZoneText=function() return "Lower Blackrock Spire" end; mb.driver._s.OnUpdate(mb.driver, 1)
 check("and comes back in it", b1:IsShown())
 local barLoader, zoneNow = QuestieLoader, 1583
+barSpawns = {[3]={[1583]={{1,1}}}, [2]={[1583]={{2,2}}}}
 QuestieLoader={ImportModule=function(self, m)
   if m=="QuestiePlayer" then return {GetCurrentZoneId=function() return zoneNow end} end
   local mod = barLoader.ImportModule(self, m)
   if m=="QuestieDB" and mod then
     local q = mod.QueryNPCSingle
-    mod.QueryNPCSingle=function(id, k) if k=="spawns" then return ({[3]={[1583]={{1,1}}}, [2]={[1583]={{2,2}}}})[id] end return q(id, k) end
+    mod.QueryNPCSingle=function(id, k) if k=="spawns" then return barSpawns[id] end return q(id, k) end
   end
   return mod
 end}
@@ -1226,6 +1281,12 @@ GetRealZoneText=function() return "Burning Steppes" end; zoneNow = 46; mb.driver
 check("where Questie lists none of its mobs, the bar hides", not b1:IsShown())
 zoneNow = 1583; mb.driver._s.OnUpdate(mb.driver, 1)
 check("and shows where they spawn, whatever the zone is called", b1:IsShown())
+barSpawns[2] = {[46]={{2,2}}}; QuestMobTrackerDB.npcIds["Trash B"] = 2; t0 = t0 + 5; mb.driver._s.OnUpdate(mb.driver, 1)
+check("a quest across zones shows only this zone's mobs", btn("The Boss") and btn("The Boss"):IsShown() and not btn("Trash B"))
+zoneNow = 46; mb.driver._s.OnUpdate(mb.driver, 1)
+check("and the other zone's mobs there", btn("Trash B") and btn("Trash B"):IsShown() and not btn("The Boss"))
+barSpawns[2] = {[1583]={{2,2}}}; QuestMobTrackerDB.npcIds["Trash B"] = nil; zoneNow = 1583; t0 = t0 + 5; mb.driver._s.OnUpdate(mb.driver, 1)
+b1 = btn("The Boss")
 barS.zone = "Burning Steppes"; zoneNow = 46; mb.driver._s.OnUpdate(mb.driver, 1)
 check("the quest log's zone doesn't override Questie's spawns", not b1:IsShown())
 barS.zone = "Lower Blackrock Spire"; GetRealZoneText=function() return "Lower Blackrock Spire" end

@@ -34,10 +34,11 @@ BINDING_HEADER_QUESTMOBTRACKER = "Quest Mob Tracker"
 for i = 1, MAX do
     _G["BINDING_NAME_CLICK QMTMobButton" .. i .. ":LeftButton"] = "Mob " .. i .. ": target and mark"
     _G["BINDING_NAME_CLICK QMTMobButton" .. i .. ":RightButton"] = "Mob " .. i .. ": mark, keep target"
-    _G["BINDING_NAME_CLICK QMTMobButton" .. i .. ":MiddleButton"] = "Mob " .. i .. ": target, mark and ping"
+    -- "ping" is a button name of its own, for the keybind only: middle-click is left to the game's ping
+    _G["BINDING_NAME_CLICK QMTMobButton" .. i .. ":ping"] = "Mob " .. i .. ": target, mark and ping"
 end
 
--- the ping Alt-click and middle-click send (/ping [@target] <type>); "" is the game's own pick for what's under it
+-- the ping Alt-click and its keybind send (/ping [@target] <type>); "" is the game's own pick for what's under it
 local PING_TYPES = { attack = true, warning = true, assist = true, onmyway = true, [""] = true }
 local PING_LIST = { { "attack", "Attack" }, { "warning", "Warning" }, { "assist", "Assist" }, { "onmyway", "On my way" },
                     { "", "Auto (the game's pick)" } }
@@ -125,30 +126,33 @@ local function NpcId(s, name)
     return (q and q[name]) or (ns.db.npcIds and ns.db.npcIds[name])
 end
 
--- whether any of the bar's mobs spawns in the zone you're in, by Questie's spawn data. nil when it can't tell (no
--- Questie, no zone, or none of them has spawns listed). Kept a few seconds per list and zone.
+-- whether any of the bar's mobs spawns in the zone you're in, by Questie's spawn data, and the list without the
+-- mobs that spawn only in other zones (a quest across several zones shows just this zone's mobs; mobs with no
+-- spawns listed stay). here is nil when it can't tell (no Questie, no zone, or none of them has spawns listed).
+-- Kept a few seconds per list and zone.
 local spawnCache = {}
 local function MobsHere(s, list)
-    if #list == 0 or not QuestieLoader or not QuestieLoader.ImportModule then return nil end
+    if #list == 0 or not QuestieLoader or not QuestieLoader.ImportModule then return nil, list end
     local ok, zoneId = pcall(function() return QuestieLoader:ImportModule("QuestiePlayer"):GetCurrentZoneId() end)
-    if not ok or not zoneId or zoneId == 0 then return nil end
+    if not ok or not zoneId or zoneId == 0 then return nil, list end
     local key, now = zoneId .. "\n" .. table.concat(list, "\n"), GetTime()
     local c = spawnCache[key]
-    if c and now - c.at < 3 then return c.here end
-    local here
+    if c and now - c.at < 3 then return c.here, c.list end
+    local here, kept = nil, {}
     local ok2, DB = pcall(QuestieLoader.ImportModule, QuestieLoader, "QuestieDB")
-    if ok2 and DB and DB.QueryNPCSingle then
-        for _, name in ipairs(list) do
-            local id = NpcId(s, name)
-            local okS, spawns = pcall(DB.QueryNPCSingle, id, "spawns")
-            if id and okS and type(spawns) == "table" and next(spawns) then
-                if spawns[zoneId] then here = true break end
-                here = false
-            end
+    for _, name in ipairs(list) do
+        local id = NpcId(s, name)
+        local okS, spawns
+        if id and ok2 and DB and DB.QueryNPCSingle then okS, spawns = pcall(DB.QueryNPCSingle, id, "spawns") end
+        if okS and type(spawns) == "table" and next(spawns) then
+            if spawns[zoneId] then here = true; kept[#kept + 1] = name
+            elseif here == nil then here = false end
+        else
+            kept[#kept + 1] = name
         end
     end
-    spawnCache[key] = { here = here, at = now }
-    return here
+    spawnCache[key] = { here = here, list = kept, at = now }
+    return here, kept
 end
 
 ---------------------------------------------------------------------------
@@ -269,7 +273,7 @@ local function ButtonTooltip(self)
         GameTooltip:AddLine("Right-click: mark it, keep your target", 1, 1, 1)
     end
     local ping = Settings().pingType or "attack"
-    GameTooltip:AddLine("Alt-click or middle-click: also ping it (" .. (ping ~= "" and ping or "the game's pick") .. ")", 1, 1, 1)
+    GameTooltip:AddLine("Alt-click: also ping it (" .. (ping ~= "" and ping or "the game's pick") .. ")", 1, 1, 1)
     GameTooltip:AddLine("Shift-drag: move the bar", 0.6, 0.6, 0.6)
     GameTooltip:Show()
 end
@@ -289,14 +293,29 @@ local function SetPortrait(b, id)
     end
 end
 
+-- one click per press: key-down when "Cast on key down" (ActionButtonUseKeyDown) is on, else key-up. Listening
+-- for both ran the macro twice on a mouse click, once on the press and again on the release.
+local function ClickMode()
+    local ok, down = pcall(function() return GetCVarBool and GetCVarBool("ActionButtonUseKeyDown") end)
+    return ok and down and "AnyDown" or "AnyUp"
+end
+local clickMode
+local function SetClickMode()
+    if InCombatLockdown and InCombatLockdown() then return false end
+    clickMode = ClickMode()
+    for _, b in ipairs(buttons) do b:RegisterForClicks(clickMode) end
+    return true
+end
+
 local function MakeButton(i)
     local b = CreateFrame("Button", "QMTMobButton" .. i, bar, "SecureActionButtonTemplate")
     b:SetID(i)
     b:SetSize(SIZE, SIZE)
-    b:RegisterForClicks("AnyUp", "AnyDown")   -- keybinds send key-down when "cast on key down" is on
+    clickMode = ClickMode()
+    b:RegisterForClicks(clickMode)            -- see SetClickMode
     b:SetAttribute("type1", "macro")
     b:SetAttribute("type2", "macro")
-    b:SetAttribute("type3", "macro")          -- middle-click: target, mark and ping
+    b:SetAttribute("type-ping", "macro")      -- the ping keybind (CLICK QMTMobButtonN:ping): target, mark and ping
     b:SetAttribute("alt-type1", "macro")      -- Alt-click: the same
     b.near = 0
 
@@ -403,7 +422,7 @@ local function Layout(list)
             end
             local ping = Settings().pingType or "attack"
             local pinged = find .. "\n/ping [@target,exists]" .. (ping ~= "" and (" " .. ping) or "")
-            b:SetAttribute("macrotext3", pinged)
+            b:SetAttribute("macrotext-ping", pinged)
             b:SetAttribute("alt-macrotext1", pinged)
             local mk = SlotMarker(i)
             if mk ~= 0 and not Settings().noMark then b.marker:SetTexture(MARKER_TEX .. mk); b.marker:Show()
@@ -412,7 +431,7 @@ local function Layout(list)
         else
             b:SetAttribute("macrotext1", nil)
             b:SetAttribute("macrotext2", nil)
-            b:SetAttribute("macrotext3", nil)
+            b:SetAttribute("macrotext-ping", nil)
             b:SetAttribute("alt-macrotext1", nil)
             b:Hide()
         end
@@ -461,8 +480,9 @@ local function Update()
     local here = s and not s.complete and (not ns.QuestHere or ns.QuestHere(s.questId, s.zone))
     local list = (Settings().hidden or not s or s.complete) and {} or MobList(s)
     -- only where its mobs are: Questie's spawns for them, else the quest's zone, dungeon or open objective
-    local mobsHere = MobsHere(s, list)
+    local mobsHere, kept = MobsHere(s, list)
     local inDungeon = s and ns.DJDungeon and GetRealZoneText and ns.DJDungeon(s.questId) == GetRealZoneText()
+    if mobsHere then list = kept end   -- a quest across zones: only this zone's mobs
     if not inDungeon and (mobsHere == false or (mobsHere == nil and not here)) then list = {} end
     bar.grip:SetShown(not Settings().locked)
     local key = table.concat(list, "\n")
@@ -491,6 +511,7 @@ driver:SetScript("OnEvent", function(_, event, unit)
     elseif event == "PLAYER_REGEN_ENABLED" then
         if not bar then pcall(Build) end
         if layoutDue then layoutKey = nil; pcall(Update) end
+        if bar and clickMode ~= ClickMode() then pcall(SetClickMode) end
     elseif event == "NAME_PLATE_UNIT_ADDED" and unit then
         plates[unit] = UName(unit) or false
         Learn(unit)
@@ -502,10 +523,12 @@ driver:SetScript("OnEvent", function(_, event, unit)
         Learn("mouseover")
     elseif event == "UPDATE_BINDINGS" and bar then
         UpdateHotkeys()
+    elseif event == "CVAR_UPDATE" and bar then
+        pcall(SetClickMode)   -- in combat: after it (PLAYER_REGEN_ENABLED)
     end
 end)
 for _, e in ipairs({ "PLAYER_LOGIN", "PLAYER_REGEN_ENABLED", "NAME_PLATE_UNIT_ADDED", "NAME_PLATE_UNIT_REMOVED",
-                     "PLAYER_TARGET_CHANGED", "UPDATE_MOUSEOVER_UNIT", "UPDATE_BINDINGS" }) do
+                     "PLAYER_TARGET_CHANGED", "UPDATE_MOUSEOVER_UNIT", "UPDATE_BINDINGS", "CVAR_UPDATE" }) do
     pcall(driver.RegisterEvent, driver, e)
 end
 
