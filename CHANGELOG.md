@@ -2,6 +2,10 @@
 
 Versions follow [Semantic Versioning](https://semver.org): MAJOR.MINOR.PATCH.
 
+## 0.4.86
+
+- Quest items in the bank: an item objective you're still short on fills its bar in blue for the ones in your bank. The quest log only counts your bags. The bank is read each time you open it, per character. `/qmt bank [word]` shows what's recorded.
+
 ## 0.4.85
 
 - Hand-ins inside a dungeon: where Questie has no position, the hand-in line names the dungeon, and DungeonJournal's map spot when it has one ("Monument of Franclorn Forgewright · inside Blackrock Depths · on DungeonJournal's map, floor 2"). Clicking it opens the quest in DungeonJournal.

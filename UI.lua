@@ -481,8 +481,11 @@ local function BuildUI()
         track:SetPoint("TOPLEFT", fs, "BOTTOMLEFT", 0, -2); track:SetSize(W - PAD * 2 - 24, 3)
         local fill = ns.ui.card:CreateTexture(nil, "OVERLAY")
         fill:SetPoint("TOPLEFT", track, "TOPLEFT", 0, 0); fill:SetHeight(3)
-        track:Hide(); fill:Hide()
-        ns.ui.objBar[i] = { track = track, fill = fill }
+        -- after the fill, in blue: the items still needed that are in the bank (Bank.lua)
+        local bank = ns.ui.card:CreateTexture(nil, "OVERLAY")
+        bank:SetColorTexture(0.35, 0.6, 1, 1); bank:SetHeight(3)
+        track:Hide(); fill:Hide(); bank:Hide()
+        ns.ui.objBar[i] = { track = track, fill = fill, bank = bank }
     end
 
     -- mob table (columns are offsets from the left of the row)

@@ -1071,6 +1071,67 @@ check("Ctrl-clicking the window's title opens it too", djOpened and djOpened.dun
 IsControlKeyDown=djCtrl; ns.picked=djPicked
 QuestMobTrackerDB.dungeonJournal=false; ev(f,"QUEST_LOG_UPDATE"); flush()
 check("with Use DungeonJournal off, none of it", ag and not ag.known and ns.DJDungeon(96395)==nil and not ns.DJOpen(96395))
+;(function()   -- a quest item left in the bank shows on its objective
+  local bankSlots = {[-1]={"|cffa335ee|Hitem:16733::::|h[Spaulders of Valor]|h|r", nil, "|cff1eff00|Hitem:2589::::|h[Linen Cloth]|h|r"},
+    [5]={"|cff1eff00|Hitem:2589::::|h[Linen Cloth]|h|r"}}
+  local counts = {[-1]={1, nil, 12}, [5]={8}}
+  local savedC, savedUN = C_Container, UnitName
+  UnitName=function(u) if u=="player" then return "Jay Rox" end return savedUN(u) end
+  C_Container={GetContainerNumSlots=function(b) return bankSlots[b] and 3 or 0 end,
+    GetContainerItemLink=function(b, i) return bankSlots[b] and bankSlots[b][i] end,
+    GetContainerItemInfo=function(b, i) local n = counts[b] and counts[b][i]; return n and {stackCount=n} end}
+  ns.BankEvent("BAG_UPDATE")
+  check("away from the bank, bag changes don't read it", not (QuestMobTrackerDB.banks and QuestMobTrackerDB.banks["Jay Rox"]))
+  ns.BankEvent("BANKFRAME_OPENED")
+  local bank = QuestMobTrackerDB.banks and QuestMobTrackerDB.banks["Jay Rox"]
+  check("opening the bank reads its slots and bags", bank and bank.items["Spaulders of Valor"]==1 and bank.items["Linen Cloth"]==20)
+  ns.BankEvent("BANKFRAME_CLOSED"); bankSlots[-1][1] = nil
+  check("closing it keeps what was there", ns.BankCount("Spaulders of Valor")==1)
+  check("an item objective still short counts the ones in the bank",
+    ns.BankNote({type="item", name="Spaulders of Valor", text="Spaulders of Valor: 0/1"})==1)
+  check("up to what's missing", ns.BankNote({type="item", name="Linen Cloth", text="Linen Cloth: 25/30"})==5)
+  check("not once it's done", ns.BankNote({type="item", name="Spaulders of Valor", text="Spaulders of Valor: 1/1"})==nil)
+  check("nor for an item that isn't there, or a kill", ns.BankNote({type="item", name="Boots of Valor", text="Boots of Valor: 0/1"})==nil
+    and ns.BankNote({type="monster", name="Linen Cloth", text="Linen Cloth: 0/1"})==nil)
+  ns.BankEvent("BANKFRAME_OPENED")
+  check("taking it out while the bank is open clears it", ns.BankCount("Spaulders of Valor")==0)
+  ns.BankEvent("BANKFRAME_CLOSED")
+  local pk = ns.picked; ns.picked = {objectives={{type="item", name="Linen Cloth", text="Linen Cloth: 0/30"}}}
+  SlashCmdList.QMT("bank linen")
+  local bar = ns.ui.objBar[1]; local bankW, bankShown
+  bar.bank.SetWidth = function(_, w) bankW = w end
+  bar.bank.Show = function() bankShown = true end; bar.bank.Hide = function() bankShown = false end
+  local fillW; local savedFillW = bar.fill.SetWidth; bar.fill.SetWidth = function(_, w) fillW = w end
+  local qs; for _, q in pairs(QuestMobTrackerDB.quests) do if q.active then qs = q break end end
+  local savedObjs, savedFocus, savedDone = qs and qs.objectives, QuestMobTrackerDB.focus, qs and qs.complete
+  if qs then
+    qs.objectives = {{type="item", name="Linen Cloth", text="Linen Cloth: 15/30"}}; qs.complete = false
+    QuestMobTrackerDB.focus = qs.title; ns.ui:Show(); ns.Refresh()
+  end
+  check("the objective's bar shows the bank's share in blue, after the bags' (15 in bags, 15 of 20 banked count)",
+    qs and bankShown and bankW and fillW and bankW > 0 and math.abs(bankW - fillW) < 0.01)
+  bar.fill.SetWidth = savedFillW
+  if qs then qs.objectives, qs.complete = savedObjs, savedDone end
+  QuestMobTrackerDB.focus = savedFocus; ns.picked = pk; pcall(ns.Refresh)
+  check("/qmt bank shows what's recorded, the objectives against it and matching items", sawLine("Bank for Jay Rox: 1 different items")
+    and sawLine("containers read (id:slots): -1:3 5:3")
+    and sawLine('"Linen Cloth", 20 in bank') and sawLine("in bank: Linen Cloth x20"))
+  UnitName=function(u) if u=="player" then return "Alt Char" end return savedUN(u) end
+  check("another character's bank isn't counted", ns.BankCount("Linen Cloth")==0)
+  -- a client with a reagent bag slot and bank tabs: the ids come from its bag index
+  UnitName=function(u) if u=="player" then return "Jay Rox" end return savedUN(u) end
+  local savedEnum = Enum; Enum = setmetatable({BagIndex={Backpack=0, Bag_4=4, ReagentBag=5, Bank=-1, Bankbag=-4, Reagentbank=-3,
+    CharacterBankTab_1=6, CharacterBankTab_2=7, AccountBankTab_1=12}}, {__index=savedEnum})
+  bankSlots = {[-1]={}, [5]={"|cff1eff00|Hitem:1::::|h[My Own Bag Item]|h|r"}, [7]={"|cffa335ee|Hitem:2::::|h[Lightforge Boots]|h|r"},
+    [12]={"|cffa335ee|Hitem:3::::|h[Warband Thing]|h|r"}, [-4]={"|cff1eff00|Hitem:4::::|h[Some Bag]|h|r"}}
+  counts = {[7]={1}}
+  ns.BankEvent("BANKFRAME_OPENED"); ns.BankEvent("BANKFRAME_CLOSED")
+  check("bank tabs are read by the client's bag index", ns.BankCount("Lightforge Boots")==1)
+  check("not your own reagent bag, the warband bank or the bag slots", ns.BankCount("My Own Bag Item")==0
+    and ns.BankCount("Warband Thing")==0 and ns.BankCount("Some Bag")==0)
+  Enum = savedEnum
+  C_Container, UnitName = savedC, savedUN; QuestMobTrackerDB.banks = nil
+end)()
 ;(function()   -- the hand-in inside a dungeon: Questie names it but has no position
   QuestMobTrackerDB.dungeonJournal=nil
   ForeverDungeonJournal_NS.MAP_QUEST_PINS={["Blackrock Depths"]={{floor=2, x=0.5, y=0.9, spots={

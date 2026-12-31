@@ -409,6 +409,9 @@ SlashCmdList["QMT"] = function(input)
         if ns.QuestieCommand then ns.QuestieCommand() end
     elseif cmd == "links" then
         if ns.LinksCommand then ns.LinksCommand((input or ""):match("^%S*%s*(.*)$")) end
+    elseif cmd == "bank" then
+        if ns.BankCommand then ns.BankCommand((input or ""):match("^%S*%s*(.*)$"))
+        else print_("Bank.lua isn't loaded: restart the game (a new file needs a restart, not just /reload).") end
     elseif cmd == "zonedebug" then
         ZoneDebug()
     elseif cmd == "party" then
@@ -529,7 +532,7 @@ SlashCmdList["QMT"] = function(input)
             print_(string.format("%s: %s, %d kills, %d xp, %s", s.title, FormatTime(s.elapsed), k, x, Money(c)))
         end
     else
-        print_("/qmt show | hide | bar | config | focus [quest | id] | pin [quest | list | clear] | fresh | turnins | scale <n> | alpha <n> | reset | history | kills | debug | questie | links [log | clear] | trace | party | partytest")
+        print_("/qmt show | hide | bar | config | focus [quest | id] | pin [quest | list | clear] | fresh | turnins | scale <n> | alpha <n> | reset | history | kills | debug | questie | links [log | clear] | bank [word] | trace | party | partytest")
     end
     ns.Refresh()
 end

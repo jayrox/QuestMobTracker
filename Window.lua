@@ -875,7 +875,7 @@ ns.Refresh = function()
     if not okP then members = {} end
     local okW, watch = pcall(WatchedMember, members)
     if not okW then watch = nil end
-    local objLines, objFrac = {}, {}
+    local objLines, objFrac, objBank = {}, {}, {}
     if watch then
         local hex = string.format("|cff%02x%02x%02x", math.floor(watch.r * 255), math.floor(watch.g * 255), math.floor(watch.b * 255))
         objLines[1] = hex .. (watch.title and (watch.name .. ": " .. watch.title) or (watch.name .. "'s progress"))
@@ -902,6 +902,8 @@ ns.Refresh = function()
             local frac = have and tonumber(need) > 0 and tonumber(have) / tonumber(need)
             objLines[#objLines + 1] = "|cffe6e6e6" .. text .. "|r"   -- the bar under it carries the colour
             objFrac[#objLines] = frac
+            local bank = ns.BankNote and ns.BankNote(o)   -- the quest log counts only the bags: the bank's share in blue
+            objBank[#objLines] = bank and frac and bank / tonumber(need) or nil
         end
     end
     local nObj = math.min(#objLines, MAX_OBJ)
@@ -915,14 +917,21 @@ ns.Refresh = function()
             fs:Hide()
         end
         local bar, frac = ns.ui.objBar[i], i <= nObj and objFrac[i]
+        local banked = frac and objBank[i]
         if frac then
             local w = W - PAD * 2 - 24   -- the track's width
-            bar.fill:SetWidth(math.max(1, w * math.min(1, frac)))
+            local fillW = w * math.min(1, frac)
+            bar.fill:SetWidth(math.max(1, fillW))
             bar.fill:SetColorTexture(ns.ProgressRGB(frac))
             bar.track:Show()
             if frac > 0 then bar.fill:Show() else bar.fill:Hide() end
+            if banked then
+                bar.bank:ClearAllPoints(); bar.bank:SetPoint("TOPLEFT", bar.track, "TOPLEFT", frac > 0 and fillW or 0, 0)
+                bar.bank:SetWidth(math.max(1, w * math.min(banked, 1 - math.min(1, frac))))
+                bar.bank:Show()
+            else bar.bank:Hide() end
         else
-            bar.track:Hide(); bar.fill:Hide()
+            bar.track:Hide(); bar.fill:Hide(); bar.bank:Hide()
         end
     end
     -- time limit ("Time remaining: 1:52:30") as the last line of the objective block; amber, red in the last five minutes
