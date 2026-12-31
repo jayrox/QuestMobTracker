@@ -443,7 +443,9 @@ local function BuildUI()
     ns.ui.card:SetScript("OnMouseUp", function(self, button)
         local s = self.qmtDest
         if self.qmtDragged then self.qmtDragged = nil; return end
-        if button == "LeftButton" and s then ns.SetHandInWaypoint(s.questId, s.title) end
+        if button ~= "LeftButton" or not s then return end
+        if ns.HasHandInPoint(s.questId) then ns.SetHandInWaypoint(s.questId, s.title)
+        elseif ns.DJOpen then ns.DJOpen(s.questId) end   -- inside a dungeon: DungeonJournal's page for it
     end)
     ns.ui.card:RegisterForDrag("LeftButton")   -- dragging it still moves the window
     ns.ui.card:SetScript("OnDragStart", function(self) self.qmtDragged = true; if not ns.db.locked then ns.ui:StartMoving() end end)
@@ -451,9 +453,14 @@ local function BuildUI()
     ns.ui.card:SetScript("OnEnter", function(self)
         if not self.qmtDest then return end
         GameTooltip:SetOwner(self, "ANCHOR_TOP")
-        GameTooltip:AddLine("Click to mark the hand-in")
-        GameTooltip:AddLine(TomTom and "Puts a pin on the world map and a TomTom arrow."
-            or "Puts a pin on the world map, with the game's arrow pointing to it.", 1, 1, 1, true)
+        if not ns.HasHandInPoint(self.qmtDest.questId) then
+            GameTooltip:AddLine("Click to open it in DungeonJournal")
+            GameTooltip:AddLine("Opens the quest's page there.", 1, 1, 1, true)
+        else
+            GameTooltip:AddLine("Click to mark the hand-in")
+            GameTooltip:AddLine(TomTom and "Puts a pin on the world map and a TomTom arrow."
+                or "Puts a pin on the world map, with the game's arrow pointing to it.", 1, 1, 1, true)
+        end
         GameTooltip:Show()
     end)
     ns.ui.card:SetScript("OnLeave", function() GameTooltip:Hide() end)

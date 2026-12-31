@@ -335,49 +335,66 @@ local function FishingSpotHere(s)
     return ok and spot or nil
 end
 
--- Optional (Questie): where the quest is handed in, as "Name" and a second line "Continent, Zone · x, y". Cached; a failed lookup
--- (database not ready, or no spawn data) is retried after 30s.
+-- Optional (Questie): where the quest is handed in, as "Name" and a second line "Continent, Zone · x, y". Inside a
+-- dungeon Questie usually has no position: then the second line names the dungeon, from DungeonJournal's map
+-- ("Blackrock Depths · on DungeonJournal's map, floor 2") or Questie's zone names. Without Questie, DungeonJournal's
+-- spot alone. Cached; a failed lookup (database not ready, or no data) is retried after 30s.
 local destCache, destFailedAt, destPoint = {}, {}, {}   -- destPoint: questId -> {map=, x=, y=, name=} (x, y 0-1)
+local function QuestieZoneName(areaId)
+    local l10n = QuestieLoader:ImportModule("l10n")
+    for _, zones in pairs(l10n and type(l10n.zoneLookup) == "table" and l10n.zoneLookup or {}) do
+        if type(zones) == "table" and type(zones[areaId]) == "string" then return zones[areaId] end
+    end
+end
 local function QuestDestination(questId)
-    if not questId or not QuestieLoader or not QuestieLoader.ImportModule then return nil end
+    if not questId then return nil end
     if destCache[questId] then return destCache[questId] end
     if destFailedAt[questId] and GetTime() - destFailedAt[questId] < 30 then return nil end
     local ok, text = pcall(function()
-        local DB = QuestieLoader:ImportModule("QuestieDB")
-        local fin = DB and DB.QueryQuestSingle and DB.QueryQuestSingle(questId, "finishedBy")
-        if type(fin) ~= "table" then return nil end
-        local npcId = type(fin[1]) == "table" and fin[1][1] or nil
-        local objId = type(fin[2]) == "table" and fin[2][1] or nil
         local name, spawns
-        if npcId then
-            name, spawns = DB.QueryNPCSingle(npcId, "name"), DB.QueryNPCSingle(npcId, "spawns")
-        elseif objId then
-            name, spawns = DB.QueryObjectSingle(objId, "name"), DB.QueryObjectSingle(objId, "spawns")
+        if QuestieLoader and QuestieLoader.ImportModule then
+            local DB = QuestieLoader:ImportModule("QuestieDB")
+            local fin = DB and DB.QueryQuestSingle and DB.QueryQuestSingle(questId, "finishedBy")
+            if type(fin) == "table" then
+                local npcId = type(fin[1]) == "table" and fin[1][1] or nil
+                local objId = type(fin[2]) == "table" and fin[2][1] or nil
+                if npcId then
+                    name, spawns = DB.QueryNPCSingle(npcId, "name"), DB.QueryNPCSingle(npcId, "spawns")
+                elseif objId then
+                    name, spawns = DB.QueryObjectSingle(objId, "name"), DB.QueryObjectSingle(objId, "spawns")
+                end
+            end
         end
+        local dj = ns.DJHandIn and ns.DJHandIn(questId)
+        name = name or (dj and dj.name)
         if not name then return nil end
         local parts = { name }
-        if type(spawns) == "table" then
-            local areaId
-            for id, pts in pairs(spawns) do   -- lowest area id with a real point, so the choice is stable
-                if type(pts) == "table" and pts[1] and (pts[1][1] or -1) > 0 and (not areaId or id < areaId) then areaId = id end
-            end
-            if areaId then
-                local pt = spawns[areaId][1]
-                local ZoneDB = QuestieLoader:ImportModule("ZoneDB")
-                local mapId = ZoneDB and ZoneDB.GetUiMapIdByAreaId and ZoneDB:GetUiMapIdByAreaId(areaId)
-                local info = mapId and C_Map and C_Map.GetMapInfo and C_Map.GetMapInfo(mapId)
-                if info and info.name then
-                    local continent
-                    local cur, guard = info, 0
-                    while cur and cur.parentMapID and cur.parentMapID ~= 0 and guard < 8 do
-                        cur = C_Map.GetMapInfo(cur.parentMapID); guard = guard + 1
-                        if cur and Enum and Enum.UIMapType and cur.mapType == Enum.UIMapType.Continent then continent = cur.name; break end
-                    end
-                    parts[#parts + 1] = (continent and (continent .. ", ") or "") .. info.name
+        local areaId, anyArea
+        for id, pts in pairs(type(spawns) == "table" and spawns or {}) do   -- lowest area id with a real point, so the choice is stable
+            if type(pts) == "table" and pts[1] and (pts[1][1] or -1) > 0 and (not areaId or id < areaId) then areaId = id end
+            if not anyArea or id < anyArea then anyArea = id end
+        end
+        if areaId then
+            local pt = spawns[areaId][1]
+            local ZoneDB = QuestieLoader:ImportModule("ZoneDB")
+            local mapId = ZoneDB and ZoneDB.GetUiMapIdByAreaId and ZoneDB:GetUiMapIdByAreaId(areaId)
+            local info = mapId and C_Map and C_Map.GetMapInfo and C_Map.GetMapInfo(mapId)
+            if info and info.name then
+                local continent
+                local cur, guard = info, 0
+                while cur and cur.parentMapID and cur.parentMapID ~= 0 and guard < 8 do
+                    cur = C_Map.GetMapInfo(cur.parentMapID); guard = guard + 1
+                    if cur and Enum and Enum.UIMapType and cur.mapType == Enum.UIMapType.Continent then continent = cur.name; break end
                 end
-                parts[#parts + 1] = string.format("%.1f, %.1f", pt[1], pt[2])
-                if mapId then destPoint[questId] = { map = mapId, x = pt[1] / 100, y = pt[2] / 100, name = name } end
+                parts[#parts + 1] = (continent and (continent .. ", ") or "") .. info.name
             end
+            parts[#parts + 1] = string.format("%.1f, %.1f", pt[1], pt[2])
+            if mapId then destPoint[questId] = { map = mapId, x = pt[1] / 100, y = pt[2] / 100, name = name } end
+        else
+            -- no position: the dungeon it's in
+            local dungeon = (dj and dj.dungeon) or (anyArea and QuestieZoneName(anyArea)) or (ns.DJDungeon and ns.DJDungeon(questId))
+            if dungeon then parts[#parts + 1] = "inside " .. dungeon end
+            if dj then parts[#parts + 1] = "on DungeonJournal's map" .. (dj.floor and (", floor " .. dj.floor) or "") end
         end
         return parts[1] .. (parts[2] and ("\n" .. table.concat(parts, "  ·  ", 2)) or "")
     end)

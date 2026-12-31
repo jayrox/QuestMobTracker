@@ -77,5 +77,36 @@ local function DJOpen(questId)
         questIndex = e.i, questFaction = e.quest.faction }))
 end
 
+-- where the quest is handed in inside a dungeon, from DungeonJournal's map pins (a spot marked "end"):
+-- { name = "Monument of Franclorn Forgewright", dungeon = "Blackrock Depths", floor = 2 }, or nil
+local handIns   -- questId -> that, built once
+local function DJHandIn(questId)
+    local fdj = questId and FDJ()
+    if not fdj then return nil end
+    if not handIns then
+        handIns = {}
+        pcall(function()
+            for dungeon, pins in pairs(type(fdj.MAP_QUEST_PINS) == "table" and fdj.MAP_QUEST_PINS or {}) do
+                for _, pin in ipairs(type(pins) == "table" and pins or {}) do
+                    for _, spot in ipairs(type(pin) == "table" and type(pin.spots) == "table" and pin.spots or {}) do
+                        for _, q in ipairs(type(spot) == "table" and type(spot.quests) == "table" and spot.quests or {}) do
+                            local isEnd = false
+                            for _, a in ipairs(type(q) == "table" and type(q.acts) == "table" and q.acts or {}) do
+                                if a == "end" then isEnd = true end
+                            end
+                            if isEnd and type(q.id) == "number" and not handIns[q.id] then
+                                handIns[q.id] = { name = type(spot.name) == "string" and spot.name or nil,
+                                    dungeon = type(q.dungeon) == "string" and q.dungeon or dungeon, floor = pin.floor }
+                            end
+                        end
+                    end
+                end
+            end
+        end)
+    end
+    return handIns[questId]
+end
+
+ns.DJReset = function() index, handIns = nil, nil end   -- for tests: DungeonJournal's data is fixed once loaded
 ns.DJInstalled = function() return type(_G.ForeverDungeonJournal_NS) == "table" end
-ns.DJDungeon, ns.DJBosses, ns.DJOpen = DJDungeon, DJBosses, DJOpen
+ns.DJDungeon, ns.DJBosses, ns.DJOpen, ns.DJHandIn = DJDungeon, DJBosses, DJOpen, DJHandIn

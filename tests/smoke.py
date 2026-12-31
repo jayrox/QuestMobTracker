@@ -1071,6 +1071,29 @@ check("Ctrl-clicking the window's title opens it too", djOpened and djOpened.dun
 IsControlKeyDown=djCtrl; ns.picked=djPicked
 QuestMobTrackerDB.dungeonJournal=false; ev(f,"QUEST_LOG_UPDATE"); flush()
 check("with Use DungeonJournal off, none of it", ag and not ag.known and ns.DJDungeon(96395)==nil and not ns.DJOpen(96395))
+;(function()   -- the hand-in inside a dungeon: Questie names it but has no position
+  QuestMobTrackerDB.dungeonJournal=nil
+  ForeverDungeonJournal_NS.MAP_QUEST_PINS={["Blackrock Depths"]={{floor=2, x=0.5, y=0.9, spots={
+    {name="Monument of Franclorn Forgewright", quests={{id=3802, name="Dark Iron Legacy", dungeon="Blackrock Depths", acts={"end"}}}},
+    {name="Dark Coffer", quests={{id=4083, name="The Spectral Chalice", dungeon="Blackrock Depths", acts={"loot"}}}}}}}}
+  ForeverDungeonJournal_NS.DB["Blackrock Depths"]={quests={{id=3802,name="Dark Iron Legacy",faction="Both"}}}
+  ns.DJReset()
+  local d = ns.QuestDestination(3802)
+  check("without Questie, DungeonJournal's map names the hand-in and its dungeon",
+    d == "Monument of Franclorn Forgewright\ninside Blackrock Depths  ·  on DungeonJournal's map, floor 2" and not ns.HasHandInPoint(3802))
+  check("a spot where the quest isn't handed in isn't one", ns.DJHandIn(4083) == nil)
+  QuestieLoader={ImportModule=function(_,m)
+    if m=="QuestieDB" then return {QueryQuestSingle=function(id,k) return k=="finishedBy" and {nil,{175}} or nil end,
+      QueryObjectSingle=function(id,k) if k=="name" then return "Statue of Someone" end return {[1584]={{-1,-1}}} end} end
+    if m=="l10n" then return {zoneLookup={[230]={[1584]="Blackrock Depths"}}} end end}
+  d = ns.QuestDestination(3803)
+  check("with Questie but no position, its zone names the dungeon", d == "Statue of Someone\ninside Blackrock Depths")
+  local card = ns.ui.card; djOpened = nil; card.qmtDragged = false   -- false, not nil: a stub frame answers any missing field
+  card.qmtDest = {questId=3802, title="Dark Iron Legacy"}
+  card._s.OnMouseUp(card, "LeftButton")
+  check("clicking a hand-in with no map point opens DungeonJournal", djOpened and djOpened.dungeonName=="Blackrock Depths")
+  card.qmtDest = nil
+end)()
 QuestMobTrackerDB.dungeonJournal=nil; ForeverDungeonJournal_NS=nil; table.remove(log2); Questie, QuestieLoader = djQ, djL
 ;(function()   -- its own function: the main chunk is near Lua 5.1's 200 locals
 print("== sources for the objectives still to do come first")

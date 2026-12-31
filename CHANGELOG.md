@@ -2,6 +2,10 @@
 
 Versions follow [Semantic Versioning](https://semver.org): MAJOR.MINOR.PATCH.
 
+## 0.4.85
+
+- Hand-ins inside a dungeon: where Questie has no position, the hand-in line names the dungeon, and DungeonJournal's map spot when it has one ("Monument of Franclorn Forgewright · inside Blackrock Depths · on DungeonJournal's map, floor 2"). Clicking it opens the quest in DungeonJournal.
+
 ## 0.4.84
 
 - Quest chains without Questie: QMT learns which quest leads to which from your turn-ins, when an NPC offers the next quest straight after a hand-in. A quest picked from a list isn't linked. `/qmt links` lists them, `/qmt links log` shows each hand-in and whether it linked.

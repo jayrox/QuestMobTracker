@@ -958,8 +958,9 @@ ns.Refresh = function()
         objBlock = math.max(-14, math.ceil(ns.ui.cardTitle:GetStringHeight()) + subH + 24 - 46) + timerH + listH
     end
     ns.ui.card:SetHeight(46 + objBlock + destH)
-    -- clickable while it shows a hand-in we have a map point for
-    local dest = s and s.destination and (showDest or objectiveText) and ns.HasHandInPoint(s.questId) and s or nil
+    -- clickable while it shows a hand-in we have a map point for, or one on DungeonJournal's map
+    local dest = s and s.destination and (showDest or objectiveText)
+        and (ns.HasHandInPoint(s.questId) or (ns.DJHandIn and ns.DJHandIn(s.questId))) and s or nil
     if ns.ui.card.qmtDest ~= dest then
         ns.ui.card.qmtDest = dest
         ns.ui.card:EnableMouse(dest and true or false)
